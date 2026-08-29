@@ -1,0 +1,160 @@
+/* Concordance motion tokens — append to frontend/app/globals.css.
+   The @theme entries join the existing block; everything below it is plain CSS.
+
+   Rules these encode (see the concordance-motion skill):
+   - nothing lasts longer than 400ms, and no easing overshoots
+   - only opacity / transform / colour / border / grid-template-rows are animated
+   - colour state changes survive prefers-reduced-motion; movement does not */
+
+@theme {
+  --dur-instant: 90ms;
+  --dur-quick: 160ms;
+  --dur-base: 240ms;
+  --dur-slow: 400ms;
+
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-snap: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Accent inks that clear 4.5:1 on porcelain — see the concordance-ui skill. */
+  --color-marker-ink: #956411;
+  --color-verdigris-ink: #447866;
+}
+
+/* Focus is never removed, only restyled. Mouse users do not see it; keyboard
+   users always do. */
+:focus-visible {
+  outline: 2px solid var(--color-graphite);
+  outline-offset: 2px;
+}
+
+/* Entry: 4px and a fade, no JS. Browsers without @starting-style just show it. */
+@starting-style {
+  .enter {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.enter {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+}
+
+/* Stagger for a first reveal only. Capped at six — later items are immediate. */
+.enter:nth-child(1) { transition-delay: 0ms; }
+.enter:nth-child(2) { transition-delay: 40ms; }
+.enter:nth-child(3) { transition-delay: 80ms; }
+.enter:nth-child(4) { transition-delay: 120ms; }
+.enter:nth-child(5) { transition-delay: 160ms; }
+.enter:nth-child(6) { transition-delay: 200ms; }
+
+/* The citation thread. Both ends carry data-source="N"; hovering or focusing
+   either one sets data-thread="lit" on every element with that id, and they
+   change together in the same frame. Colour only — nothing moves, because the
+   source did not change, only your attention did. */
+[data-source] {
+  transition:
+    background-color var(--dur-quick) var(--ease-snap),
+    border-color var(--dur-quick) var(--ease-snap),
+    color var(--dur-quick) var(--ease-snap);
+}
+
+[data-source][data-thread="lit"] {
+  background-color: color-mix(in srgb, var(--color-marker) 16%, transparent);
+  border-color: color-mix(in srgb, var(--color-marker) 55%, transparent);
+}
+
+/* One flash when a chip scrolls its range into view in the code pane. */
+@keyframes range-settle {
+  from {
+    background-color: color-mix(in srgb, var(--color-marker) 18%, transparent);
+  }
+  to {
+    background-color: color-mix(in srgb, var(--color-marker) 10%, transparent);
+  }
+}
+
+.range-settle {
+  animation: range-settle var(--dur-slow) var(--ease-out) 1;
+}
+
+/* Skeleton: a pulse, not a sweeping shimmer. Match the real content's height. */
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.skeleton {
+  background: color-mix(in srgb, white 55%, transparent);
+  border: 1px solid var(--color-hairline);
+  animation: skeleton-pulse 1.6s var(--ease-in-out) infinite;
+}
+
+/* Streaming caret — graphite, never amber; amber means a source backs it. */
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.caret::after {
+  content: "";
+  display: inline-block;
+  width: 0.5ch;
+  height: 1em;
+  margin-left: 0.15ch;
+  vertical-align: text-bottom;
+  background: color-mix(in srgb, var(--color-graphite) 55%, transparent);
+  animation: caret-blink 1s step-end infinite;
+}
+
+/* Expand without touching layout properties: the wrapper animates its row
+   track, the child hides the overflow. */
+.expandable {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-base) var(--ease-in-out);
+}
+
+.expandable[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.expandable > * {
+  overflow: hidden;
+}
+
+.transcript {
+  scroll-behavior: smooth;
+}
+
+/* Movement is optional; information is not. Colour and opacity state changes
+   are kept so the citation thread and disabled states still read. */
+@media (prefers-reduced-motion: reduce) {
+  .enter,
+  .expandable {
+    transition-duration: 0.01ms;
+    transition-delay: 0ms;
+    transform: none;
+  }
+
+  .skeleton,
+  .caret::after,
+  .range-settle,
+  .progress-active {
+    animation: none;
+  }
+
+  .transcript {
+    scroll-behavior: auto;
+  }
+}

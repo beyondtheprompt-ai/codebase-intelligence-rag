@@ -1,0 +1,39 @@
+#!/bin/sh
+# Housekeeping H9 - the CI stand-in.
+#
+# There is no git remote, so a GitHub Actions workflow would be a file that never
+# runs. This gives the same guarantee locally: nothing gets committed that fails
+# lint or the test suite.
+#
+# Enable once per clone:
+#   git config core.hooksPath .githooks
+#
+# Bypass deliberately when you need to:
+#   git commit --no-verify
+
+set -e
+
+root=$(git rev-parse --show-toplevel)
+py="$root/backend/.venv/Scripts/python.exe"
+
+if [ ! -f "$py" ]; then
+    echo "pre-commit: no backend venv at $py - skipping checks." >&2
+    exit 0
+fi
+
+# Only pay for the checks when backend code actually changed.
+if ! git diff --cached --name-only | grep -q '^backend/.*\.py$'; then
+    exit 0
+fi
+
+echo "pre-commit: ruff"
+"$py" -m ruff check app tests scripts --quiet || {
+    echo "pre-commit: ruff failed. Fix, or commit with --no-verify." >&2
+    exit 1
+}
+
+echo "pre-commit: pytest"
+"$py" -m pytest tests -q || {
+    echo "pre-commit: tests failed. Fix, or commit with --no-verify." >&2
+    exit 1
+}
