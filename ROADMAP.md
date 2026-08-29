@@ -6,14 +6,14 @@ Step-by-step build plan, Phase 0 → Phase 10. Each step is roughly one commit. 
 - **Rules and contracts** → [CLAUDE.md](CLAUDE.md)
 - **Full detail on any subsystem** → [codebase_intelligence_rag_project_spec.md](codebase_intelligence_rag_project_spec.md)
 
-**Current position: Phase 0 COMPLETE · Phase 1 IN PROGRESS (9 of 11 steps).**
+**Current position: Phase 0 COMPLETE · Phase 1 IN PROGRESS (10 of 11 steps).**
 
-▶ **Resume at step 1.10** (thin Next.js UI), then 1.11 (test suite).
+▶ **Resume at step 1.10** — the thin Next.js UI, the only remaining Phase 1 item.
 
-**The Phase 1 DoD is functionally met**: a GitHub URL can be registered, ingested with live
-progress, searched, asked a natural-language question, and answered with `file:line`
-citations that resolve to real source. Verified against `psf/requests` — 63 files, 521
-chunks, 120s. Only the UI and the committed test suite remain.
+**The Phase 1 backend DoD is met and now covered by tests**: a GitHub URL can be
+registered, ingested with live progress, searched, asked a natural-language question, and
+answered with `file:line` citations that resolve to real source. Verified against
+`psf/requests` — 63 files, 521 chunks, 120s — and guarded by 231 tests running in 2.8s.
 
 ---
 
@@ -63,9 +63,9 @@ Apply to every step, in every phase:
 
 *End-to-end thin slice: a URL goes in, a cited answer comes out.*
 
-- [x] **1.1** [`ingestion/repository_loader.py`](backend/app/ingestion/repository_loader.py) — HTTPS-only public GitHub validation (rejects `git://`/`ssh://`/`file://`, embedded credentials, and `..` path components), `git clone --depth 1` with `shell=False` and `GIT_TERMINAL_PROMPT=0` (so a private repo fails fast instead of hanging on a credential prompt), deterministic `repository_id`, `resolve_within()` traversal guard, post-clone size limit, Windows-safe `rmtree`. **⚠️ No unit tests yet — they land in step 1.11.**
+- [x] **1.1** [`ingestion/repository_loader.py`](backend/app/ingestion/repository_loader.py) — HTTPS-only public GitHub validation (rejects `git://`/`ssh://`/`file://`, embedded credentials, and `..` path components), `git clone --depth 1` with `shell=False` and `GIT_TERMINAL_PROMPT=0` (so a private repo fails fast instead of hanging on a credential prompt), deterministic `repository_id`, `resolve_within()` traversal guard, post-clone size limit, Windows-safe `rmtree`. Covered by 26 tests in step 1.11.
 - [x] **1.2** [`ingestion/file_filter.py`](backend/app/ingestion/file_filter.py) — directory pruning (spec §6), root `.gitignore` via `pathspec`, generated-manifest list (lockfiles carry allowed extensions, so the allowlist alone misses them), extension allowlist, NUL-byte binary sniff, size cap, symlinks skipped (they can point outside the repo), and a `max_files` cap that sets `truncated` rather than silently capping. Granular skip counters via `DiscoveryResult`. **Measured: walks this project in 0.01s, pruning ~12,900 `.venv` files with zero leakage.**
-- [x] **1.3** [`ingestion/language_detector.py`](backend/app/ingestion/language_detector.py) — extension→language map (spec §6 set), byte-weighted percentages using largest-remainder so they sum to exactly 100, docs/config languages excluded from the code breakdown. **⚠️ No unit tests yet — step 1.11.**
+- [x] **1.3** [`ingestion/language_detector.py`](backend/app/ingestion/language_detector.py) — extension→language map (spec §6 set), byte-weighted percentages using largest-remainder so they sum to exactly 100, docs/config languages excluded from the code breakdown. Covered by 34 tests in step 1.11.
 - [x] **1.4** [`chunking/naive_chunker.py`](backend/app/chunking/naive_chunker.py) — **deliberately temporary, replaced in Phase 2.** Defines the lasting `CodeChunk` contract (CLAUDE.md payload shape, 1-indexed inclusive lines, deterministic uuid5 ids that double as Qdrant point ids). Windows close on a line *or* character budget, so long-line files stay inside the embedder's token limit; forward progress is guaranteed even if overlap ≥ window. **Verified: every chunk round-trips exactly against its source line range, full coverage, no gaps.**
 - [x] **1.5** [`embeddings/base.py`](backend/app/embeddings/base.py) (`EmbeddingProvider` ABC) + [`sentence_transformer.py`](backend/app/embeddings/sentence_transformer.py) — lazy thread-safe single load with an explicit `warm()`, normalized vectors (cosine becomes a dot product), and a loud `DimensionMismatchError` if the model's width disagrees with config. **Documents and queries are separate methods**: BGE is asymmetric and wants an instruction prefix on the query only — collapsing them into one `embed()` is a silent accuracy loss. **Measured: ~42s first load, 1.7s for 8 chunks on CPU.**
 - [x] **1.6** [`retrieval/base.py`](backend/app/retrieval/base.py) (`VectorStore` ABC + `SearchResult`) + [`qdrant_store.py`](backend/app/retrieval/qdrant_store.py) — embedded `QdrantClient(path=...)`, single collection, `repository_id` a **required keyword-only argument** on every read, so a cross-repo leak has to be deliberate rather than a forgotten filter. Collection provenance (`embedding_model` + `dimension`) is stored in a reserved point and verified on every open — a model swap raises `CollectionMismatchError` instead of silently returning plausible nonsense. Sparse vector slot declared now so Phase 3 needs no rebuild. **Verified: two repositories indexed side by side, zero leakage in either direction; delete removes one and leaves the other intact; both guards fire.**
@@ -73,7 +73,7 @@ Apply to every step, in every phase:
 - [x] **1.8** [`generation/base.py`](backend/app/generation/base.py) (`LLMProvider` ABC) + [`ollama_provider.py`](backend/app/generation/ollama_provider.py) — chat-style generation with config-driven temperature and `num_ctx`, `is_available()` for health checks, and typed `LLMError` (a missing model returns the exact `ollama pull` command rather than a stack trace). Both models now warm in one background daemon thread at startup — sequential, not parallel, since loading a 4.7 GB LLM alongside the embedder competes for memory for no gain. **Measured: 7.7s cold load, then 1.2s for a code question.**
 - [x] **1.9** [`generation/context_builder.py`](backend/app/generation/context_builder.py) + [`prompt_builder.py`](backend/app/generation/prompt_builder.py) + [`api/chat.py`](backend/app/api/chat.py) — spec §20 evidence format with numbered `[Source N]` blocks, a budgeted context (overflow is reported, never silently dropped), the spec §21 system prompt, and citation resolution that **discards any source id the model invents**. **Verified: cited `[Source 47]` when only 2 existed → dropped; answers on `psf/requests` cite real files with valid line ranges.**
 - [ ] **1.10** Thin Next.js UI — repo URL input, ingestion progress poll, chat box, citation list (not yet clickable)
-- [ ] **1.11** Tests — loader/filter/chunker units + one end-to-end ingest→ask
+- [x] **1.11** Test suite — **37 → 231 tests, 2.8s.** New: [`test_repository_loader.py`](backend/tests/test_repository_loader.py) 26 (URL validation as a security boundary), [`test_file_filter.py`](backend/tests/test_file_filter.py) 29, [`test_language_detector.py`](backend/tests/test_language_detector.py) 34, [`test_chunker.py`](backend/tests/test_chunker.py) 35 (**line-range round-trip property, parametrised over 15 window/overlap combinations**), [`test_vector_store.py`](backend/tests/test_vector_store.py) 16 (isolation proved in both directions), [`test_generation.py`](backend/tests/test_generation.py) 28, [`test_api.py`](backend/tests/test_api.py) 26. Fake embedder (a hashing vectorizer, so ranking assertions are meaningful) and fake LLM keep the suite fast — no test loads a real model or touches the network.
 
 **DoD:** paste a GitHub URL → watch progress reach 100% → ask *"what does this project do?"* → receive an answer carrying `file:line` citations.
 

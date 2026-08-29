@@ -122,7 +122,11 @@ def load_gitignore(root: Path) -> pathspec.PathSpec | None:
         lines = gitignore.read_text(encoding="utf-8", errors="ignore").splitlines()
     except OSError:
         return None
-    return pathspec.PathSpec.from_lines("gitwildmatch", lines)
+    try:
+        return pathspec.PathSpec.from_lines("gitignore", lines)
+    except (KeyError, LookupError, ValueError):
+        # pathspec < 0.13 only knows the older factory name.
+        return pathspec.PathSpec.from_lines("gitwildmatch", lines)
 
 
 def is_ignored_filename(name: str) -> bool:
