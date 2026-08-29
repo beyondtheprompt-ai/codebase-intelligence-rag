@@ -221,6 +221,8 @@ class QdrantVectorStore(VectorStore):
         language: str | None = None,
         chunk_type: str | None = None,
     ) -> list[SearchResult]:
+        if not self._client.collection_exists(self._collection):
+            return []
         response = self._client.query_points(
             collection_name=self._collection,
             query=query_vector,
@@ -237,6 +239,10 @@ class QdrantVectorStore(VectorStore):
     def delete_repository(self, repository_id: str) -> None:
         if repository_id == _META_REPOSITORY_ID:
             raise ValueError("Refusing to delete the collection metadata point.")
+        # Deleting from a collection that was never created is a no-op, not an
+        # error: "remove everything for this repository" is already satisfied.
+        if not self._client.collection_exists(self._collection):
+            return
         self._client.delete(
             collection_name=self._collection,
             points_selector=models.FilterSelector(
@@ -245,6 +251,8 @@ class QdrantVectorStore(VectorStore):
         )
 
     def count(self, repository_id: str | None = None) -> int:
+        if not self._client.collection_exists(self._collection):
+            return 0
         if repository_id is not None:
             count_filter = self._build_filter(repository_id)
         else:

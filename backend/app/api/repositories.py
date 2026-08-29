@@ -1,0 +1,198 @@
+"""Roadmap 1.7 - repository registration, ingestion, and status endpoints."""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.database.connection import get_session
+from app.database.models import IngestionJob, IngestionStatus, Repository
+from app.embeddings.sentence_transformer import get_embedding_provider
+from app.ingestion.pipeline import new_job_id, purge_repository, run_ingestion
+from app.ingestion.repository_loader import RepositoryLoadError, parse_repository_url
+from app.retrieval.qdrant_store import get_vector_store
+from app.schemas import (
+    IngestionJobOut,
+    RepositoryCreate,
+    RepositoryOut,
+    SearchHit,
+    SearchRequest,
+    SearchResponse,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/repositories", tags=["repositories"])
+
+#: Statuses that mean a run has stopped. Anything else counts as in flight.
+TERMINAL_STATUSES = frozenset({IngestionStatus.READY.value, IngestionStatus.FAILED.value})
+
+
+def _get_or_404(session: Session, repository_id: str) -> Repository:
+    repository = session.get(Repository, repository_id)
+    if repository is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No repository {repository_id!r}.")
+    return repository
+
+
+@router.post("", response_model=RepositoryOut)
+def create_repository(
+    payload: RepositoryCreate,
+    response: Response,
+    session: Session = Depends(get_session),
+) -> Repository:
+    """Register a repository. Does not start ingestion.
+
+    Repository ids are derived from the URL, so posting the same URL twice
+    returns the existing record (200) rather than creating a duplicate (201).
+    """
+    try:
+        source = parse_repository_url(payload.url)
+    except RepositoryLoadError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+    existing = session.get(Repository, source.repository_id)
+    if existing is not None:
+        response.status_code = status.HTTP_200_OK
+        return existing
+
+    repository = Repository(
+        id=source.repository_id,
+        name=source.name,
+        url=source.url,
+        status=IngestionStatus.PENDING.value,
+    )
+    session.add(repository)
+    session.commit()
+    session.refresh(repository)
+    response.status_code = status.HTTP_201_CREATED
+    return repository
+
+
+@router.get("", response_model=list[RepositoryOut])
+def list_repositories(session: Session = Depends(get_session)) -> list[Repository]:
+    return list(
+        session.scalars(select(Repository).order_by(Repository.created_at.desc())).all()
+    )
+
+
+@router.get("/{repository_id}", response_model=RepositoryOut)
+def get_repository(repository_id: str, session: Session = Depends(get_session)) -> Repository:
+    return _get_or_404(session, repository_id)
+
+
+@router.delete("/{repository_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_repository(repository_id: str, session: Session = Depends(get_session)) -> None:
+    """Remove a repository everywhere: vectors, clone on disk, database rows."""
+    repository = _get_or_404(session, repository_id)
+    purge_repository(session, repository, get_vector_store())
+
+
+@router.post(
+    "/{repository_id}/ingest",
+    response_model=IngestionJobOut,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def start_ingestion(
+    repository_id: str,
+    background_tasks: BackgroundTasks,
+    session: Session = Depends(get_session),
+) -> IngestionJob:
+    """Kick off ingestion in the background and return the job to poll."""
+    repository = _get_or_404(session, repository_id)
+
+    active = session.scalars(
+        select(IngestionJob)
+        .where(
+            IngestionJob.repository_id == repository_id,
+            IngestionJob.status.notin_(TERMINAL_STATUSES),
+        )
+        .order_by(IngestionJob.started_at.desc())
+    ).first()
+    if active is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Ingestion already running for {repository_id} (job {active.id}).",
+        )
+
+    job = IngestionJob(
+        id=new_job_id(),
+        repository_id=repository_id,
+        status=IngestionStatus.PENDING.value,
+        current_step="Queued",
+    )
+    session.add(job)
+    repository.status = IngestionStatus.PENDING.value
+    repository.error_message = None
+    session.commit()
+    session.refresh(job)
+
+    background_tasks.add_task(run_ingestion, repository_id, job.id)
+    return job
+
+
+@router.get("/{repository_id}/ingestion-status", response_model=IngestionJobOut)
+def ingestion_status(
+    repository_id: str, session: Session = Depends(get_session)
+) -> IngestionJob:
+    """Latest ingestion job for this repository. Polled by the UI."""
+    _get_or_404(session, repository_id)
+    job = session.scalars(
+        select(IngestionJob)
+        .where(IngestionJob.repository_id == repository_id)
+        .order_by(IngestionJob.started_at.desc())
+    ).first()
+    if job is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"No ingestion has been started for {repository_id}.",
+        )
+    return job
+
+
+@router.post("/{repository_id}/search", response_model=SearchResponse)
+def search_repository(
+    repository_id: str,
+    payload: SearchRequest,
+    session: Session = Depends(get_session),
+) -> SearchResponse:
+    """Retrieval without generation.
+
+    Roadmap 3.5 proper; landed early because it is the only way to judge ranking
+    quality without paying for an LLM call. Phase 3 extends it to hybrid search.
+    """
+    repository = _get_or_404(session, repository_id)
+    if repository.status != IngestionStatus.READY.value:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Repository is {repository.status}, not ready to search.",
+        )
+
+    embedder = get_embedding_provider()
+    hits = get_vector_store().search(
+        embedder.embed_query(payload.query),
+        repository_id=repository_id,
+        limit=payload.limit,
+        language=payload.language,
+    )
+    return SearchResponse(
+        query=payload.query,
+        repository_id=repository_id,
+        hits=[
+            SearchHit(
+                chunk_id=hit.chunk_id,
+                score=hit.score,
+                file=hit.file_path,
+                start_line=hit.start_line,
+                end_line=hit.end_line,
+                symbol=hit.symbol,
+                commit_hash=hit.commit_hash,
+                language=hit.language,
+                content=hit.content,
+            )
+            for hit in hits
+        ],
+    )
