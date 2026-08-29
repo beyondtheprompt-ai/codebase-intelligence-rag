@@ -27,8 +27,14 @@ sentence-transformers>=3.3
 # ---- LLM ----
 ollama>=0.4
 
-# ---- Code parsing (Phase 2; installed now so the 0.4 spike can verify the wheels) ----
-tree-sitter>=0.23
+# ---- Code parsing ----
+# PINNED BELOW 0.26. tree-sitter 0.26.0 access-violates (hard interpreter crash,
+# not an exception) while reading node offsets during Phase 2 chunking - see
+# `test_parser_does_not_crash_on_a_large_real_file`. It is reproducible on
+# psf/requests' src/requests/adapters.py and is a regression in the library, not
+# in our call pattern: the same code is stable on 0.25.2 across repeated runs.
+# Revisit when a 0.26.x fix lands; do not loosen this without re-running that test.
+tree-sitter>=0.25,<0.26
 tree-sitter-python>=0.23
 tree-sitter-typescript>=0.23
 

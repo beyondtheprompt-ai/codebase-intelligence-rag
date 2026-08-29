@@ -32,12 +32,21 @@ from app.generation.base import LLMProvider
 #: so it must never be reformatted casually.
 TINY_REPO = Path(__file__).parent / "fixtures" / "tiny_repo"
 
+#: The TypeScript counterpart, added in Phase 2 so parser tests cover both
+#: MVP languages. Same rule: exact line numbers are asserted against it.
+TINY_TS = Path(__file__).parent / "fixtures" / "tiny_ts"
+
 _WORD = re.compile(r"[a-z_]+")
 
 
 @pytest.fixture
 def tiny_repo() -> Path:
     return TINY_REPO
+
+
+@pytest.fixture
+def tiny_ts() -> Path:
+    return TINY_TS
 
 
 @pytest.fixture
