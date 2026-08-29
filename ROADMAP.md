@@ -43,25 +43,26 @@ MVP. Do not describe the MVP as delivered before then.
 
 ### Housekeeping backlog
 
-Found by the audit, none blocking. Worth clearing **before Phase 2**, because item 1 means
-new code currently lands unlinted and Phase 2 adds a lot of it.
+Found by the 2026-08-29 audit. **H1–H7 cleared 2026-08-29** — `ruff check` now reports
+*All checks passed* over `app`, `tests` and `scripts`, so Phase 2 code lands linted.
+H8–H10 remain and are not blocking.
 
-- [ ] **H1. `ruff` is configured but not installed** — `pyproject.toml` selects `E,F,I,UP,B`
+- [x] **H1. `ruff` is configured but not installed** — `pyproject.toml` selects `E,F,I,UP,B`
       yet ruff is absent from `requirements.txt`, so the linter has never run. Add it.
-- [ ] **H2. Silence the FastAPI false positives** — 8× `B008` on `Depends()` in argument
+- [x] **H2. Silence the FastAPI false positives** — 8× `B008` on `Depends()` in argument
       defaults, which is the correct FastAPI idiom. Without
       `[tool.ruff.lint.flake8-bugbear] extend-immutable-calls = ["fastapi.Depends"]`
       the noise buries real findings and the linter gets ignored.
-- [ ] **H3. Exclude the fixture repo from ruff** — it lints `tests/fixtures/tiny_repo/`,
+- [x] **H3. Exclude the fixture repo from ruff** — it lints `tests/fixtures/tiny_repo/`,
       including `broken.py`, which is *deliberately* unparseable. pytest already excludes it
       via `norecursedirs`; ruff needs its own `exclude`.
-- [ ] **H4. `zip()` without `strict=`** in `app/retrieval/qdrant_store.py:187`. Not a live
+- [x] **H4. `zip()` without `strict=`** in `app/retrieval/qdrant_store.py:187`. Not a live
       bug — an explicit length check raises three lines above — but the guard is free.
-- [ ] **H5. Write a root `README.md`** — what the project is, how to run both halves, what
+- [x] **H5. Write a root `README.md`** — what the project is, how to run both halves, what
       works today. The repo has none.
-- [ ] **H6. Add `.gitattributes`** (`* text=auto eol=lf`) — every `git add` currently warns
+- [x] **H6. Add `.gitattributes`** (`* text=auto eol=lf`) — every `git add` currently warns
       about CRLF conversion.
-- [ ] **H7. Three lines over the 100-char limit**; `IngestionStatus` could be `StrEnum`
+- [x] **H7. Three lines over the 100-char limit**; `IngestionStatus` could be `StrEnum`
       (`UP042`). Cosmetic.
 - [ ] **H8. Frontend has no tests.** At minimum, cover the `[Source N]` → chip renumbering in
       `components/Answer.tsx`: it is pure logic, it is the product's signature, and a silent

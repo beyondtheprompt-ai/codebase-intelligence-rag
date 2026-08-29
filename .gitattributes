@@ -1,0 +1,15 @@
+# Normalise line endings. Without this, every `git add` on Windows warns that
+# "LF will be replaced by CRLF", which trains you to ignore git's output.
+* text=auto eol=lf
+
+# Never transform these.
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.ico    binary
+*.pdf    binary
+*.woff   binary
+*.woff2  binary
+*.gguf   binary
+*.safetensors binary

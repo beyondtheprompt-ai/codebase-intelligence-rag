@@ -184,7 +184,7 @@ class QdrantVectorStore(VectorStore):
                         vector={DENSE_VECTOR: vector},
                         payload=chunk.to_payload(),
                     )
-                    for chunk, vector in zip(batch_chunks, batch_vectors)
+                    for chunk, vector in zip(batch_chunks, batch_vectors, strict=True)
                 ],
             )
             written += len(batch_chunks)

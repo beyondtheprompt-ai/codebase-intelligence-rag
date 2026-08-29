@@ -88,7 +88,11 @@ def language_statistics(
     exact = {name: value * 100 / grand_total for name, value in counted.items()}
     floors = {name: int(value) for name, value in exact.items()}
     remaining = 100 - sum(floors.values())
-    by_remainder = sorted(exact, key=lambda name: (exact[name] - floors[name], counted[name]), reverse=True)
+    by_remainder = sorted(
+        exact,
+        key=lambda name: (exact[name] - floors[name], counted[name]),
+        reverse=True,
+    )
     for name in by_remainder[:remaining]:
         floors[name] += 1
 

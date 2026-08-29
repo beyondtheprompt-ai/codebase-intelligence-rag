@@ -103,7 +103,9 @@ def _qdrant() -> str:
         try:
             client.create_collection(
                 collection_name="spike",
-                vectors_config={"dense": models.VectorParams(size=4, distance=models.Distance.COSINE)},
+                vectors_config={
+                    "dense": models.VectorParams(size=4, distance=models.Distance.COSINE)
+                },
                 sparse_vectors_config={"sparse": models.SparseVectorParams()},
             )
             client.upsert(
@@ -142,7 +144,11 @@ def _qdrant() -> str:
                 ],
                 query=models.FusionQuery(fusion=models.Fusion.RRF),
                 query_filter=models.Filter(
-                    must=[models.FieldCondition(key="repository_id", match=models.MatchValue(value="repo_a"))]
+                    must=[
+                        models.FieldCondition(
+                            key="repository_id", match=models.MatchValue(value="repo_a")
+                        )
+                    ]
                 ),
                 limit=5,
             ).points

@@ -15,7 +15,7 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-class IngestionStatus(str, enum.Enum):
+class IngestionStatus(enum.StrEnum):
     """Lifecycle of a repository. Stored as a plain string column."""
 
     PENDING = "pending"

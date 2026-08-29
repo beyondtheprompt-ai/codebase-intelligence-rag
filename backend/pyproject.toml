@@ -12,6 +12,22 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Same reason as norecursedirs above: tests/fixtures/tiny_repo/ is fixture DATA,
+# deliberately unformatted, and broken.py is deliberately unparseable. Without
+# this, ruff reports the fixture's intentional flaws as defects in our code.
+extend-exclude = ["tests/fixtures"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.flake8-bugbear]
+# `Depends()` in an argument default is the correct FastAPI idiom, not the
+# mutable-default footgun B008 exists to catch. Without this exemption ruff
+# reports eight false positives, which is exactly how a linter gets ignored.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
+]

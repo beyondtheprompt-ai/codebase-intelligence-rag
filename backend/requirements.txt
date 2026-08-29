@@ -35,6 +35,11 @@ tree-sitter-typescript>=0.23
 # ---- Ingestion helpers ----
 pathspec>=0.12
 
+# ---- Dev tooling ----
+# Configured in pyproject.toml. It was configured but never installed for the
+# whole of Phase 1, so nothing was ever linted - hence listing it here.
+ruff>=0.9
+
 # ---- Testing ----
 pytest>=8.3
 pytest-asyncio>=0.24
