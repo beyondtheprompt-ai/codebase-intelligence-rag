@@ -1,5 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 
+import { INLINE, buildChipNumbers, parseSourceIds } from "@/lib/citations";
+
 /**
  * Renders answer prose and turns `[Source N]` into the amber superscript
  * markers that begin the citation thread.
@@ -14,26 +16,6 @@ import { Fragment, type ReactNode } from "react";
  * spans, which local models emit constantly. Full rendering is a Phase 8
  * concern; leaving raw asterisks on screen just looks broken.
  */
-
-const SOURCE_REF = /\[Source\s+(\d+(?:\s*(?:,|and)\s*\d+)*)\]/gi;
-const INLINE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[Source\s+\d+(?:\s*(?:,|and)\s*\d+)*\])/gi;
-
-/** Map each source id to its chip number, in order of first mention. */
-function buildChipNumbers(answer: string, citationCount: number): Map<number, number> {
-  const order: number[] = [];
-  for (const match of answer.matchAll(SOURCE_REF)) {
-    for (const part of match[1].split(/\s*(?:,|and)\s*/)) {
-      const value = Number.parseInt(part, 10);
-      if (Number.isInteger(value) && !order.includes(value)) order.push(value);
-    }
-  }
-
-  const chips = new Map<number, number>();
-  order.forEach((sourceId, position) => {
-    if (position < citationCount) chips.set(sourceId, position + 1);
-  });
-  return chips;
-}
 
 function renderInline(text: string, chips: Map<number, number>, keyPrefix: string): ReactNode[] {
   return text.split(INLINE).map((piece, index) => {
@@ -61,10 +43,7 @@ function renderInline(text: string, chips: Map<number, number>, keyPrefix: strin
 
     const reference = /^\[Source\s+([\d\s,and]+)\]$/i.exec(piece);
     if (reference) {
-      const numbers = reference[1]
-        .split(/\s*(?:,|and)\s*/)
-        .map((part) => Number.parseInt(part, 10))
-        .filter((value) => Number.isInteger(value))
+      const numbers = parseSourceIds(reference[1])
         .map((value) => chips.get(value))
         .filter((value): value is number => value !== undefined);
 
