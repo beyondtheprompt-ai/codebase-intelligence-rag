@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+/* The Concordance identity (pinned 2026-08-27).
+   The palette encodes CLAUDE.md rule 6 — retrieval finds evidence, the LLM
+   explains it: prose commentary sits on a light ground, quoted code lives in a
+   dark pane, and one amber thread links every claim to its source.
+
+   Two rules that must not drift:
+   - Amber is for citations and evidence ONLY. Never decoration, never a button.
+   - Chamber is for the code surface ONLY. Nothing else is dark. */
+@theme {
+  --color-porcelain: #f0f1ec;
+  --color-graphite: #232823;
+  --color-chamber: #161b19;
+  --color-marker: #e9a83b;
+  --color-verdigris: #4e8a76;
+  --color-hairline: #dadcd1;
+
+  --font-display: var(--font-martian-mono), ui-monospace, monospace;
+  --font-prose: var(--font-source-serif), Georgia, "Times New Roman", serif;
+  --font-code: var(--font-plex-mono), ui-monospace, "Cascadia Code", monospace;
+}
+
+html,
+body {
+  background: var(--color-porcelain);
+  color: var(--color-graphite);
+}
+
+body {
+  font-family: var(--font-code);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Display type is set tight and wide-tracked; Martian Mono is already wide, so
+   negative tracking keeps headings from sprawling. */
+.wordmark {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.label {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.625rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* Answer prose is the only serif surface in the product. */
+.prose-answer {
+  font-family: var(--font-prose);
+  font-size: 1.0625rem;
+  line-height: 1.7;
+}
+
+.prose-answer p + p {
+  margin-top: 0.85rem;
+}
+
+/* The citation thread: an amber superscript marker in the answer, matching the
+   source chip below it. */
+.citation-marker {
+  font-family: var(--font-code);
+  font-size: 0.625rem;
+  font-weight: 600;
+  vertical-align: super;
+  line-height: 0;
+  color: var(--color-marker);
+  padding: 0 0.1em;
+}
+
+/* Claims the model flagged as inference rather than evidence. Dotted, never
+   amber — amber means "a source backs this". */
+.inferred {
+  border-bottom: 1px dotted color-mix(in srgb, var(--color-graphite) 45%, transparent);
+}
+
+@keyframes barber {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 2.5rem 0;
+  }
+}
+
+.progress-active {
+  background-image: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--color-verdigris) 100%, transparent) 0 42%,
+    color-mix(in srgb, var(--color-verdigris) 74%, transparent) 42% 100%
+  );
+  background-size: 2.5rem 100%;
+  animation: barber 1.1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-active {
+    animation: none;
+  }
+}

@@ -6,14 +6,16 @@ Step-by-step build plan, Phase 0 → Phase 10. Each step is roughly one commit. 
 - **Rules and contracts** → [CLAUDE.md](CLAUDE.md)
 - **Full detail on any subsystem** → [codebase_intelligence_rag_project_spec.md](codebase_intelligence_rag_project_spec.md)
 
-**Current position: Phase 0 COMPLETE · Phase 1 IN PROGRESS (10 of 11 steps).**
+**Current position: Phase 0 COMPLETE · ✅ Phase 1 COMPLETE (11 of 11). ▶ Phase 2 next.**
 
-▶ **Resume at step 1.10** — the thin Next.js UI, the only remaining Phase 1 item.
+Next action: step 2.1. **Do not start Phase 2 work until you have read the boxed note under
+the Phase 2 DoD** — step 1.9 produced a concrete, reproducible failure that explains exactly
+why this phase exists.
 
-**The Phase 1 backend DoD is met and now covered by tests**: a GitHub URL can be
-registered, ingested with live progress, searched, asked a natural-language question, and
-answered with `file:line` citations that resolve to real source. Verified against
-`psf/requests` — 63 files, 521 chunks, 120s — and guarded by 231 tests running in 2.8s.
+**Phase 1 DoD: MET.** A GitHub URL is registered, ingested with live progress, searched,
+asked a natural-language question, and answered with `file:line` citations that resolve to
+real source — end to end, through the UI. Verified against `psf/requests`: 63 files, 521
+chunks, 120s. Guarded by 231 tests in 2.8s.
 
 ---
 
@@ -72,10 +74,17 @@ Apply to every step, in every phase:
 - [x] **1.7** [`ingestion/pipeline.py`](backend/app/ingestion/pipeline.py) + [`api/repositories.py`](backend/app/api/repositories.py) + [`schemas.py`](backend/app/schemas.py) — full clone → filter → chunk → embed → index orchestration as a `BackgroundTasks` job, progress written to `IngestionJob` after every stage. Endpoints: `POST /repositories` (idempotent — deterministic ids mean re-posting a URL returns 200 with the existing row, not a duplicate), `GET`/`DELETE /{id}`, `POST /{id}/ingest` (409 if one is already running), `GET /{id}/ingestion-status`. `ensure_collection` runs **first** so a model mismatch fails in a second rather than after a minute of cloning. **Verified end-to-end against `psf/requests`: 63 files → 521 chunks in 120s, 0 failures; DELETE cascade removed vectors, clone, and rows completely.**
 - [x] **1.8** [`generation/base.py`](backend/app/generation/base.py) (`LLMProvider` ABC) + [`ollama_provider.py`](backend/app/generation/ollama_provider.py) — chat-style generation with config-driven temperature and `num_ctx`, `is_available()` for health checks, and typed `LLMError` (a missing model returns the exact `ollama pull` command rather than a stack trace). Both models now warm in one background daemon thread at startup — sequential, not parallel, since loading a 4.7 GB LLM alongside the embedder competes for memory for no gain. **Measured: 7.7s cold load, then 1.2s for a code question.**
 - [x] **1.9** [`generation/context_builder.py`](backend/app/generation/context_builder.py) + [`prompt_builder.py`](backend/app/generation/prompt_builder.py) + [`api/chat.py`](backend/app/api/chat.py) — spec §20 evidence format with numbered `[Source N]` blocks, a budgeted context (overflow is reported, never silently dropped), the spec §21 system prompt, and citation resolution that **discards any source id the model invents**. **Verified: cited `[Source 47]` when only 2 existed → dropped; answers on `psf/requests` cite real files with valid line ranges.**
-- [ ] **1.10** Thin Next.js UI — repo URL input, ingestion progress poll, chat box, citation list (not yet clickable)
+- [x] **1.10** [`frontend/`](frontend/) — Next.js 15 + React 19 + Tailwind 4, built to the pinned **Concordance** identity: porcelain ground, graphite ink, Martian Mono display / Source Serif answer prose / IBM Plex Mono for all code and data. Repo URL input, live ingestion progress, repository stats, and the ask loop. **The citation thread is the signature**: `[Source N]` in an answer becomes an amber superscript renumbered to match the source chip below it (`path:start–end · symbol`); a marker the model invented renders as nothing, because amber means a real source backs it. Clickable citations and the dark code viewer are Phase 8.
 - [x] **1.11** Test suite — **37 → 231 tests, 2.8s.** New: [`test_repository_loader.py`](backend/tests/test_repository_loader.py) 26 (URL validation as a security boundary), [`test_file_filter.py`](backend/tests/test_file_filter.py) 29, [`test_language_detector.py`](backend/tests/test_language_detector.py) 34, [`test_chunker.py`](backend/tests/test_chunker.py) 35 (**line-range round-trip property, parametrised over 15 window/overlap combinations**), [`test_vector_store.py`](backend/tests/test_vector_store.py) 16 (isolation proved in both directions), [`test_generation.py`](backend/tests/test_generation.py) 28, [`test_api.py`](backend/tests/test_api.py) 26. Fake embedder (a hashing vectorizer, so ranking assertions are meaningful) and fake LLM keep the suite fast — no test loads a real model or touches the network.
 
-**DoD:** paste a GitHub URL → watch progress reach 100% → ask *"what does this project do?"* → receive an answer carrying `file:line` citations.
+**DoD: MET.** Paste a GitHub URL → watch progress reach 100% → ask a question → receive an
+answer carrying `file:line` citations that resolve to real source.
+
+**Run it:**
+```bash
+cd backend  && .venv\Scripts\python.exe -m uvicorn app.main:app --reload   # :8000
+cd frontend && npm run dev                                                  # :3000
+```
 
 ---
 
