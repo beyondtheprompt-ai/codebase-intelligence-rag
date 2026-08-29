@@ -89,6 +89,26 @@ class Settings(BaseSettings):
     top_k: int = 8  # chunks that reach the LLM (spec: 5-10)
     dense_weight: float = 0.6
     sparse_weight: float = 0.4
+    #: "rrf" fuses by rank inside Qdrant and ignores the weights above;
+    #: "weighted" normalises each score list and blends them using the weights.
+    fusion_strategy: str = "rrf"
+    hybrid_enabled: bool = True
+    #: Let a chunk that *defines* a name the user typed outrank one that merely
+    #: mentions it. Configurable so Phase 9 can measure what it is worth.
+    exact_symbol_priority: bool = True
+
+    # ---- Sparse / BM25 (Phase 3) -------------------------------------------
+    bm25_k1: float = 1.2
+    bm25_b: float = 0.75
+    #: Fixed reference length for BM25 normalisation, in tokens. This is the
+    #: measured mean over the 991 semantic chunks of psf/requests (median 48,
+    #: p90 179 - symbol chunks are short and long-tailed). See sparse_encoder
+    #: for why it is a constant rather than a per-corpus statistic.
+    bm25_average_length: float = 72.0
+    #: Extra term-frequency credit given to a chunk's own symbol name. Without
+    #: it, the chunk that *defines* authenticate_user and the one that merely
+    #: *calls* it score alike - and the caller often wins on being shorter.
+    bm25_symbol_boost: float = 4.0
 
     # ---- Graph expansion (Phase 6) ----------------------------------------
     graph_max_depth: int = 2

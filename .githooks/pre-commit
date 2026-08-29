@@ -26,6 +26,11 @@ if ! git diff --cached --name-only | grep -q '^backend/.*\.py$'; then
     exit 0
 fi
 
+# Git runs hooks from the repository root, but both commands below take paths
+# relative to backend/. Without this cd they resolve against the root, where
+# app/, tests/ and scripts/ do not exist, and the hook fails every single time.
+cd "$root/backend"
+
 echo "pre-commit: ruff"
 "$py" -m ruff check app tests scripts --quiet || {
     echo "pre-commit: ruff failed. Fix, or commit with --no-verify." >&2

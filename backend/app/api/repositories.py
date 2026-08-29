@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.database.connection import get_session
 from app.database.models import IngestionJob, IngestionStatus, Repository
-from app.embeddings.sentence_transformer import get_embedding_provider
 from app.ingestion.pipeline import new_job_id, purge_repository, run_ingestion
 from app.ingestion.repository_loader import RepositoryLoadError, parse_repository_url
+from app.retrieval.hybrid_search import search as hybrid_search
 from app.retrieval.qdrant_store import get_vector_store
 from app.schemas import (
     IngestionJobOut,
@@ -161,8 +161,10 @@ def search_repository(
 ) -> SearchResponse:
     """Retrieval without generation.
 
-    Roadmap 3.5 proper; landed early because it is the only way to judge ranking
-    quality without paying for an LLM call. Phase 3 extends it to hybrid search.
+    The only way to judge ranking quality without paying for an LLM call, which
+    is why it shipped early in Phase 1. `strategy` overrides the configured
+    fusion per request, so dense-only, RRF and weighted rankings can be compared
+    against the same question - the raw material for the Phase 9 ablation.
     """
     repository = _get_or_404(session, repository_id)
     if repository.status != IngestionStatus.READY.value:
@@ -171,12 +173,12 @@ def search_repository(
             f"Repository is {repository.status}, not ready to search.",
         )
 
-    embedder = get_embedding_provider()
-    hits = get_vector_store().search(
-        embedder.embed_query(payload.query),
+    hits = hybrid_search(
+        payload.query,
         repository_id=repository_id,
         limit=payload.limit,
         language=payload.language,
+        strategy=payload.strategy,
     )
     return SearchResponse(
         query=payload.query,

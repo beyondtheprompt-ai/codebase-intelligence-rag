@@ -207,13 +207,40 @@ cd frontend && npm run dev                                                  # :3
 *Code is full of exact identifiers. Semantic search alone will not find `authenticate_user`.*
 
 - [x] **3.1** ~~Confirm Qdrant sparse vectors + fusion in local mode~~ — **settled in step 0.4: supported.** No `rank_bm25` fallback needed. See `spike_environment.py` for the exact working query shape (prefetch × 2 + `FusionQuery(RRF)` + `query_filter`).
-- [ ] **3.2** Sparse encoder — FastEmbed `Bm25` or `rank_bm25`
-- [ ] **3.3** Re-index with named vectors: `dense` + `sparse`
-- [ ] **3.4** `retrieval/hybrid_search.py` — RRF or weighted fusion, configurable weights, dedup, always `repository_id`-filtered
-- [~] **3.5** `POST /{id}/search` — **dense-only version already shipped in step 1.7**, because judging ranking without paying for an LLM call was needed immediately. This step reduces to extending it to hybrid.
-- [ ] **3.6** Retrieval tests — an exact-identifier query must rank the defining chunk #1
+- [x] **3.2** `retrieval/sparse_encoder.py` — BM25 with a **code-aware tokenizer written here** rather than FastEmbed or `rank_bm25`. Both tokenize English: stopwords plus stemming, which turns `parses` into `pars` and treats `authenticate_user` as one opaque blob. Identifiers must survive whole *and* be split. It also avoids adding an ONNX runtime to a wheels-only dependency set.
+- [x] **3.3** Named vectors `dense` + `sparse` on every point. **IDF is Qdrant's job**, via the collection's `Modifier.IDF` — verified to be genuinely applied in embedded mode, not merely accepted. So there are no corpus statistics to persist or let drift. Collections built in Phases 1–2 are upgraded in place.
+- [x] **3.4** `retrieval/hybrid_search.py` — RRF (default) and weighted fusion, dedup, always `repository_id`-filtered, plus the definition-priority rule below
+- [x] **3.5** `POST /{id}/search` extended to hybrid, and given a per-request `strategy` override so two rankings can be compared on the same question — raw material for the Phase 9 ablation
+- [x] **3.6** 60 new tests (`test_sparse_encoder.py`, `test_hybrid_search.py`) over a real Qdrant index of both fixture repositories
 
-**DoD:** *"Where is `X` implemented?"* ranks the definition first · conceptual queries still return sensible results.
+**DoD:** *"Where is `X` implemented?"* ranks the definition first · conceptual queries still return sensible results. — **met 2026-08-29.**
+
+> **Verified on `psf/requests` with the real embedding model**, not a fake. All six
+> of `HTTPAdapter`, `resolve_redirects`, `get_encoding_from_headers`,
+> `CaseInsensitiveDict`, `cookiejar_from_dict` and `prepare_request` return their
+> own definition at rank 1 — `HTTPAdapter` lands on `adapters.py:158-199 [class]`.
+> Conceptual queries still behave: *"how is a proxy configured"* returns
+> `resolve_proxies`, *"how are redirects followed"* returns `Session.send` and
+> `resolve_redirects`.
+
+> **Two findings that shaped the design, neither of them in the plan.**
+>
+> **(a) BM25 cannot tell a definition from a call site.** Both contain the
+> identifier, and length normalisation then favours whichever is shorter — usually
+> the caller. Asking where `verify_password` is implemented answered with
+> `authenticate_user`, the function that calls it. Fixed in two places: the
+> chunk's own `symbol` is a **boosted field** in its sparse vector (added to term
+> frequency, so it still passes through k1 saturation), and fusion output gets an
+> **exact-symbol promotion** — the rule an IDE's "go to symbol" applies. The
+> promotion is narrow by design and fires only on an exact match against a
+> chunk's symbol, so prose questions are provably untouched. Phase 2's metadata is
+> what made both possible; neither would have been available a phase ago.
+>
+> **(b) `limit` was capping candidate depth as well as output size.** Asking for
+> the top 3 fused only 3 candidates per branch, so `HTTPAdapter` returned a
+> `HISTORY.md` section. Candidate depth is now always at least `candidate_k`,
+> with truncation after fusion and promotion — which is also the shape Phase 4's
+> reranker needs (20–50 candidates in, 5–10 out).
 
 ---
 
@@ -316,3 +343,4 @@ Append a line per completed phase — date, what shipped, anything that surprise
 | 2026-08-27 | **0 — Foundations** | 37 tests green, spike 7/7. Two surprises: the jina code-embedding model is incompatible with transformers 5.x (swapped to `bge-base-en-v1.5`), and Ollama's cold start costs ~37s. Good news: embedded Qdrant does full hybrid search, so Phase 3 loses its main risk. |
 | 2026-08-29 | **1 — Basic RAG** | Complete, 11/11. 231 tests in 2.8s. Verified end to end on `psf/requests`: 63 files → 521 chunks in 120s, answers cite real files with valid line ranges. Two things worth carrying forward. **(a)** An answer was confidently wrong because a naive chunk straddled a function boundary — the model read it correctly and the chunk lied. That is the case Phase 2 must fix and the strongest entry for the Phase 9 ablation. **(b)** Dense-only retrieval ranked `login.py` above `jwt_utils.py` for "where is the JWT token created", and put `HISTORY.md` in 4 of 8 sources — the exact weakness Phases 3 and 4 address. Audit the same day found no logic defects but ten scaffolding gaps, now tracked as the Housekeeping backlog above. |
 | 2026-08-29 | **2 — Code-aware parsing** | Complete, 7/7. 317 tests in 2.8s (85 new). The `allow_redirects` failure that justified this phase is fixed and pinned as a regression test. `psf/requests` now yields 991 semantic chunks from 63 files, 89% carrying a real symbol. Biggest surprise by far: **`tree-sitter` 0.26.0 segfaults the interpreter** on a mid-sized real file — hours went into proving it was the library and not our code (it reproduces with a plain `Parser`/`Query`/`QueryCursor` script, and 0.25.2 is stable across repeated runs). Pinned `<0.26` with a guard test that was verified to actually fire. Also added `tests/fixtures/tiny_ts/` so both MVP languages have exact-line-number coverage, and left `naive_chunker` in place — it is still the fallback for unsupported languages, and `line_windows` is reused for oversized-symbol sub-splitting. |
+| 2026-08-29 | **3 — Hybrid retrieval** | Complete, 6/6. 377 tests in ~3s (60 new). **The MVP is now 12 of 12.** Writing the BM25 tokenizer instead of pulling one in was the right call — off-the-shelf encoders stem English and destroy identifiers. Two things were only discovered by running the DoD against a real repository rather than the fixtures: BM25 ranks a *caller* above the *definition* (fixed with a symbol field boost plus an exact-symbol promotion), and `limit` was silently capping how many candidates fusion got to see. Both are now regression-tested. Worth noting for Phase 9: RRF discards score magnitude by construction, so when one branch is confidently wrong it can outvote a correct one — the `exact_symbol_priority` and `hybrid_enabled` switches exist so that effect can be measured rather than argued about. |

@@ -29,6 +29,7 @@ def api(monkeypatch, tmp_path, fake_embedder, fake_llm):
     """A client wired to an in-memory database and fake providers."""
     from app.api import chat as chat_module
     from app.api import repositories as repositories_module
+    from app.retrieval import hybrid_search as search_module
     from app.retrieval.qdrant_store import QdrantVectorStore
 
     # StaticPool matters: "sqlite:///:memory:" otherwise gives each
@@ -48,7 +49,9 @@ def api(monkeypatch, tmp_path, fake_embedder, fake_llm):
         dimension=fake_embedder.dimension, embedding_model=fake_embedder.model_name
     )
 
-    for module in (chat_module, repositories_module):
+    # search_module is where retrieval actually reaches for its providers now;
+    # the api modules still hold get_vector_store for the DELETE cascade.
+    for module in (chat_module, repositories_module, search_module):
         monkeypatch.setattr(module, "get_vector_store", lambda: store, raising=False)
         monkeypatch.setattr(module, "get_embedding_provider", lambda: fake_embedder,
                             raising=False)

@@ -7,6 +7,7 @@ database schema evolves underneath it.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -63,6 +64,9 @@ class SearchRequest(BaseModel):
     query: str
     limit: int | None = Field(default=None, ge=1, le=100)
     language: str | None = None
+    #: Override the configured fusion for one request: "rrf" or "weighted".
+    #: Exists so two rankings can be compared on the same question.
+    strategy: Literal["rrf", "weighted"] | None = None
 
 
 class Citation(BaseModel):

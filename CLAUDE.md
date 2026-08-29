@@ -16,26 +16,28 @@ This is **not** a generic document-RAG chatbot. The core design principle: **cod
 
 ## Current status
 
-**▶ You are here: Phases 0, 1 and 2 COMPLETE (25 of 67 steps, 37%). Phase 3 is next.**
+**▶ You are here: Phases 0–3 COMPLETE (30 of 67 steps, 45%). ✅ The MVP is done. Phase 4 is next.**
 
-- **Next action: step 3.2 in [ROADMAP.md](ROADMAP.md)** — sparse vectors alongside the
-  dense ones (3.1 was settled back in the Phase 0 spike). Finishing Phase 3 completes the MVP.
+- **Next action: step 4.1 in [ROADMAP.md](ROADMAP.md)** — the cross-encoder reranker.
+  Retrieval already fetches `candidate_k` (40) candidates and truncates after fusion,
+  which is exactly the shape the reranker plugs into.
 - **`tree-sitter` is pinned `>=0.25,<0.26`.** 0.26.0 crashes the interpreter outright
   on real files — see the boxed warning under the Phase 2 DoD before touching that pin.
-- Housekeeping **H8–H10 remain** (no frontend tests, no CI, unpinned requirements). None block Phase 3.
+- Housekeeping **H8–H10 remain** (no frontend tests, no CI, unpinned requirements). None block Phase 4.
 - Build phases **in order**. Each phase's DoD is a hard gate — do not start phase N+1 until phase N's DoD passes.
 - **Phases 0–4 run Docker-free** (embedded Qdrant + SQLite). Docker Desktop is installed at Phase 5, when Neo4j is genuinely needed.
 
-**The MVP is 10 of 12 (spec §36).** Done: URL input, cloning, filtering, **Python +
-TypeScript parsing, semantic chunks**, embeddings, vector DB, LLM answering, file+line
-citations, chat UI. **Missing: items 8 and 9 — lexical search and hybrid retrieval.**
-Those are precisely Phase 3, so *finishing Phase 3 completes the MVP*.
+**✅ The MVP is 12 of 12 (spec §36), as of 2026-08-29.** Repo URL input, cloning,
+filtering, Python + TypeScript parsing, semantic chunks, embeddings, Qdrant, lexical
+search, hybrid retrieval, LLM answering, file+line citations, chat UI — all shipped.
+Phases 4–10 are quality, evidence and hardening on top of a system that already works
+end to end.
 
 **Commands:**
 
 ```bash
 # backend/ — API on :8000
-.venv\Scripts\python.exe -m pytest tests                    # 317 passing, ~3s
+.venv\Scripts\python.exe -m pytest tests                    # 377 passing, ~3s
 .venv\Scripts\python.exe -m ruff check app tests scripts     # must stay clean
 .venv\Scripts\python.exe -m uvicorn app.main:app --reload
 .venv\Scripts\python.exe scripts\spike_environment.py        # environment doctor, 7 checks
@@ -48,8 +50,23 @@ npm run build                                                # strict TS, must s
 Embedded Qdrant locks `data/qdrant` to **one process** — stop the server before running
 anything else that opens the real store.
 
-**Frontend skills (`.claude/skills/`).** The UI identity is pinned, so the craft rules live as
-project skills rather than being re-derived each session:
+## Project skills (`.claude/skills/`)
+
+This codebase's conventions are strong and largely undiscoverable from any single file, so they
+live as skills rather than being re-derived each session. They load automatically when relevant.
+
+**Backend — the rituals this project repeats:**
+
+| Skill | Use it when |
+|---|---|
+| `test-authoring` | writing any test — what the module docstring must name, exact-integer assertions, faking at the ABC boundary, the `TestClient` rules |
+| `phase-gate` | closing out a phase or step; the DoD check and the four places status must be synced |
+| `retrieval-eval` | a DoD makes a claim about ranking or precision (Phases 3, 4, 6); building the benchmark set and the ablation table |
+| `provider-adapter` | adding anything behind an interface — `RerankerProvider` (Phase 4), `GraphStore` (Phase 5), a second backend |
+| `ingestion-stage` | adding a pipeline stage (Phase 5 graph, Phase 10 incremental) |
+| `add-language` | adding tree-sitter support for a new language |
+
+**Frontend — the UI identity is pinned:**
 
 | Skill | Use it when |
 |---|---|
@@ -59,6 +76,16 @@ project skills rather than being re-derived each session:
 
 These *narrow* the generic `frontend-design` plugin skill: the aesthetic direction is already
 decided (see the design memory), so don't re-open it.
+
+**Commands:** `/phase-gate [N]` verifies a phase against its DoD and syncs the status docs ·
+`/ingest-check [url]` ingests a real repository and proves every citation resolves to real source
+(wraps `backend/scripts/citation_audit.py`).
+
+**Hooks** (`.claude/settings.json`): `ruff check --fix` runs on every backend `.py` edit, and edits
+to `backend/tests/fixtures/` are **blocked** — those files are contracts with asserted line numbers.
+
+**Git pre-commit** (`.githooks/pre-commit`) runs ruff + pytest when backend Python is staged.
+Enable once per clone with `git config core.hooksPath .githooks`; bypass with `--no-verify`.
 
 ## Architecture summary
 
@@ -82,7 +109,7 @@ QUERY:      question → query analyzer (intent) → hybrid retrieval (dense + s
 | Frontend | Next.js + React + TypeScript + Tailwind CSS | |
 | Parsing | tree-sitter, **pinned `>=0.25,<0.26`** | 0.26.0 access-violates on real files; see the Phase 2 DoD note. Grammars: Python, TypeScript, and `.js`/`.jsx` via the tsx grammar |
 | Vector DB | **Qdrant** — embedded local (`QdrantClient(path=...)`) for Phases 0–4, server in Docker from Phase 5 | single collection, `repository_id` payload filter on every query |
-| Lexical / BM25 role | **Qdrant sparse vectors** (native hybrid query) — *verified working in embedded mode* | no separate BM25 index or its lifecycle to manage |
+| Lexical / BM25 role | **Qdrant sparse vectors** + our own code-aware BM25 tokenizer (`retrieval/sparse_encoder.py`) | no separate BM25 index. **IDF is computed by Qdrant** via `Modifier.IDF`, so no corpus statistics are stored anywhere |
 | Embeddings | **Local sentence-transformers** — `BAAI/bge-base-en-v1.5` (768-dim, 512-token limit) | via `EmbeddingProvider`. See the note below on why not a code-specific model |
 | LLM | **Local Ollama** — `qwen2.5-coder:7b`, fall back to `:3b` if slow | via `LLMProvider`. ~37s cold start — warm it at app startup |
 | Reranker (Phase 4) | Local cross-encoder — `BAAI/bge-reranker-v2-m3`, fall back to `bge-reranker-base` if VRAM is tight | via `RerankerProvider` |
@@ -138,8 +165,8 @@ frontend/
 | 0 — Foundations | git, skeleton, **environment spike**, pytest + fixtures, SQLite models | **done** (spike 7/7) |
 | 1 — Basic RAG | clone → filter → naive chunks → embeddings → Qdrant → LLM Q&A + thin UI | **done** (231 tests; verified on `psf/requests`) |
 | 2 — Code-aware parsing | tree-sitter; functions/classes/methods/imports become the chunks | **done** (317 tests; 991 semantic chunks on `psf/requests`) |
-| 3 — Hybrid retrieval | dense + sparse fusion | **▶ current** |
-| 4 — Reranking | cross-encoder reranks 20–50 candidates → top 5–10 | not started |
+| 3 — Hybrid retrieval | dense + sparse fusion | **done** (377 tests; definition ranks #1 on `psf/requests`) |
+| 4 — Reranking | cross-encoder reranks 20–50 candidates → top 5–10 | **▶ current** |
 | 5 — Code graph | CALLS/IMPORTS/DEFINES/USES/TESTS edges; SQLite → Neo4j | not started |
 | 6 — Graph-enhanced RAG | query intent + graph expansion feed the context builder | not started |
 | 7 — Citations | file/line/symbol/commit; hallucinated source IDs dropped | not started |
@@ -238,7 +265,9 @@ Ingestion runs as a background job: `POST .../ingest` returns a job ID; the fron
 |---|---|
 | Candidate set before reranking | 20–50 |
 | After reranking | top 5–10 |
-| Fusion weights (dense vs. sparse) | configurable in `config.py` |
+| Fusion strategy | `rrf` (default, rank-based, inside Qdrant) or `weighted` |
+| Fusion weights (dense vs. sparse) | `0.6` / `0.4`, used by `weighted` only — RRF ignores weights by construction |
+| Exact-symbol promotion | on (`exact_symbol_priority`) — a chunk that *defines* a typed name outranks one that mentions it |
 | Graph expansion | `max_depth = 2`, `max_nodes = 20`, filterable by relationship type |
 
 Query intents (start simple): `general_explanation, architecture, function_explanation, code_flow, dependency_analysis, impact_analysis, debugging, testing, implementation_guidance, file_lookup` (spec §15).

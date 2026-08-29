@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.chunking.naive_chunker import CodeChunk
+from app.retrieval.sparse_encoder import SparseVector
 
 
 @dataclass(frozen=True)
@@ -77,8 +78,18 @@ class VectorStore(ABC):
         """
 
     @abstractmethod
-    def upsert_chunks(self, chunks: Sequence[CodeChunk], vectors: Sequence[list[float]]) -> int:
-        """Index chunks with their vectors. Returns the number written."""
+    def upsert_chunks(
+        self,
+        chunks: Sequence[CodeChunk],
+        vectors: Sequence[list[float]],
+        sparse_vectors: Sequence[SparseVector] | None = None,
+    ) -> int:
+        """Index chunks with their vectors. Returns the number written.
+
+        `sparse_vectors` is optional so a caller that only has dense vectors
+        still works, but omitting it makes those chunks invisible to lexical
+        search - they simply never match a sparse query.
+        """
 
     @abstractmethod
     def search(
@@ -91,6 +102,24 @@ class VectorStore(ABC):
         chunk_type: str | None = None,
     ) -> list[SearchResult]:
         """Nearest neighbours within one repository, best first."""
+
+    @abstractmethod
+    def hybrid_search(
+        self,
+        *,
+        repository_id: str,
+        query_vector: list[float] | None = None,
+        sparse_vector: SparseVector | None = None,
+        limit: int | None = None,
+        language: str | None = None,
+        chunk_type: str | None = None,
+    ) -> list[SearchResult]:
+        """Dense and lexical retrieval fused into one ranking, best first.
+
+        Either vector may be omitted, in which case this degrades to whichever
+        one was supplied. Passing neither is a programming error, not an empty
+        query, and raises.
+        """
 
     @abstractmethod
     def delete_repository(self, repository_id: str) -> None:

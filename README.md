@@ -55,16 +55,17 @@ and `post()` is its own chunk; a regression test now keeps them apart.
 
 ## Status
 
-**Phases 0–2 complete — 25 of 67 steps (37%). MVP is 10 of 12** (spec §36).
+**Phases 0–3 complete — 30 of 67 steps (45%). ✅ The MVP is done** (spec §36, all 12 items).
 
-The full pipeline works end to end today: clone → filter → **parse** → chunk → embed → index →
-retrieve → answer with citations, behind an HTTP API and a web UI. Chunks are now real
-functions, classes and methods rather than line windows. What remains for the MVP is lexical
-search and hybrid retrieval — Phase 3.
+The whole pipeline runs end to end: clone → filter → parse → chunk → embed → index → hybrid
+retrieve → answer with citations, behind an HTTP API and a web UI. Chunks are real functions,
+classes and methods; search combines semantic similarity with BM25 over a code-aware
+tokenizer. Phases 4–10 are quality, evidence and hardening on a system that already works.
 
 Verified on [`psf/requests`](https://github.com/psf/requests): **63 files → 991 semantic
-chunks**, 89% of them carrying a real symbol or documentation section, with answers citing
-real files and valid line ranges. **317 tests, ~3s.**
+chunks**, 89% carrying a real symbol or documentation section. Asked where `HTTPAdapter`,
+`resolve_redirects`, `cookiejar_from_dict` or `prepare_request` are implemented, it returns
+each definition at rank 1. **377 tests, ~3s.**
 
 See [ROADMAP.md](ROADMAP.md) for the step-by-step plan, current position, and known gaps.
 
@@ -105,11 +106,14 @@ QUERY       question → intent analysis → hybrid retrieval (dense + sparse)
             → LLM → answer + file:line citations
 ```
 
-Two ideas carry most of the weight:
+Three ideas carry most of the weight:
 
 - **Parse, don't split.** Functions, classes and methods are the unit of retrieval — never a
   fixed number of lines. A chunk's text is the file's own lines, verbatim, so a citation can
   always be checked against the source.
+- **Search two ways at once.** Embeddings answer *"how does login work"* and lose exact
+  names; BM25 finds `authenticate_user` and understands nothing. Both run, and their results
+  are fused. A chunk that *defines* a name you typed outranks one that merely calls it.
 - **The LLM is not the search engine.** Retrieval and the graph find the evidence; the model
   only explains what it was handed, and any citation it invents is discarded before display.
 
@@ -120,7 +124,7 @@ Two ideas carry most of the weight:
 | Backend | Python 3.12 · FastAPI · SQLAlchemy |
 | Frontend | Next.js 15 · React 19 · TypeScript · Tailwind 4 |
 | Parsing | tree-sitter — Python, TypeScript, JavaScript |
-| Vector DB | Qdrant — embedded (no server) through Phase 4 |
+| Vector DB | Qdrant — embedded (no server) through Phase 4; dense + sparse in one collection |
 | Embeddings | `BAAI/bge-base-en-v1.5`, 768-dim, local, CPU |
 | LLM | Ollama · `qwen2.5-coder:7b`, local, GPU |
 | Graph | SQLite edge tables → Neo4j at Phase 5 |
@@ -135,9 +139,9 @@ Every provider sits behind an interface (`EmbeddingProvider`, `LLMProvider`, `Ve
 backend/app/
   api/          HTTP endpoints          ingestion/  clone, filter, chunk, orchestrate
   embeddings/   EmbeddingProvider       retrieval/  VectorStore + search
-  generation/   LLMProvider, prompts    chunking/   CodeChunk contract
+  generation/   LLMProvider, prompts    chunking/   semantic code chunks
   parsing/      tree-sitter parser      graph/      code graph (Phase 5)
-backend/tests/  317 tests + deterministic Python and TypeScript fixtures
+backend/tests/  377 tests + deterministic Python and TypeScript fixtures
 frontend/       Next.js client
 ```
 

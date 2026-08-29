@@ -15,12 +15,11 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database.connection import get_session
 from app.database.models import IngestionStatus, Repository
-from app.embeddings.sentence_transformer import get_embedding_provider
 from app.generation.base import LLMError
 from app.generation.context_builder import build_context
 from app.generation.ollama_provider import get_llm_provider
 from app.generation.prompt_builder import SYSTEM_PROMPT, build_prompt, resolve_citations
-from app.retrieval.qdrant_store import get_vector_store
+from app.retrieval.hybrid_search import search as hybrid_search
 from app.schemas import ChatRequest, ChatResponse, Citation
 
 logger = logging.getLogger(__name__)
@@ -54,8 +53,8 @@ def chat(
     llm = get_llm_provider()
 
     # 1. Retrieve. Always repository-scoped.
-    results = get_vector_store().search(
-        get_embedding_provider().embed_query(payload.question),
+    results = hybrid_search(
+        payload.question,
         repository_id=repository_id,
         limit=payload.top_k or settings.top_k,
     )

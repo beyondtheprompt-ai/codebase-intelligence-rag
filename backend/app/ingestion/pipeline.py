@@ -40,6 +40,7 @@ from app.ingestion.repository_loader import (
 )
 from app.retrieval.base import VectorStore
 from app.retrieval.qdrant_store import get_vector_store
+from app.retrieval.sparse_encoder import encode_document
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -194,8 +195,15 @@ def run_ingestion(
             span = _P_EMBEDDED - _P_CHUNKED
             for start in range(0, len(chunks), _EMBED_BATCH):
                 batch = chunks[start : start + _EMBED_BATCH]
-                vectors = embedder.embed_documents([embedding_text(c) for c in batch])
-                store.upsert_chunks(batch, vectors)
+                texts = [embedding_text(c) for c in batch]
+                vectors = embedder.embed_documents(texts)
+                # Lexical vectors are derived from the same text the embedder saw,
+                # so a match on either side points at identical evidence.
+                sparse = [
+                    encode_document(text, symbol=chunk.symbol)
+                    for chunk, text in zip(batch, texts, strict=True)
+                ]
+                store.upsert_chunks(batch, vectors, sparse)
                 done = min(start + len(batch), len(chunks))
                 _touch(
                     session, job, repository,
