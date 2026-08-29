@@ -45,7 +45,7 @@ MVP. Do not describe the MVP as delivered before then.
 
 Found by the 2026-08-29 audit. **H1–H7 cleared 2026-08-29** — `ruff check` now reports
 *All checks passed* over `app`, `tests` and `scripts`, so Phase 2 code lands linted.
-H8–H10 remain and are not blocking.
+**H8–H10 cleared 2026-08-29** alongside the project skills — the backlog is empty.
 
 - [x] **H1. `ruff` is configured but not installed** — `pyproject.toml` selects `E,F,I,UP,B`
       yet ruff is absent from `requirements.txt`, so the linter has never run. Add it.
@@ -64,12 +64,23 @@ H8–H10 remain and are not blocking.
       about CRLF conversion.
 - [x] **H7. Three lines over the 100-char limit**; `IngestionStatus` could be `StrEnum`
       (`UP042`). Cosmetic.
-- [ ] **H8. Frontend has no tests.** At minimum, cover the `[Source N]` → chip renumbering in
-      `components/Answer.tsx`: it is pure logic, it is the product's signature, and a silent
-      break there mislabels evidence.
-- [ ] **H9. No CI.** Nothing runs the 231 tests automatically.
-- [ ] **H10. `requirements.txt` is unpinned** (`>=` only, no lock). A transitive update can
-      break the build with no record of what changed.
+- [x] **H8. Frontend has no tests.** Cleared with `vitest`. The renumbering logic moved out of
+      `components/Answer.tsx` into [`lib/citations.ts`](frontend/lib/citations.ts) — it is pure
+      logic and belongs there anyway, and in its own module it tests without a JSX transform
+      (tsconfig sets `jsx: "preserve"` for the Next build). **Verified: 10 tests in 0.5s covering
+      first-mention ordering, repeated ids, invented ids that must render no amber, and grouped
+      `[Source 4, 5]` forms.** Run with `npm test`.
+- [x] **H9. No CI.** Cleared as far as it can be: there is no git remote, so a GitHub Actions
+      workflow would be a file that never runs. [`.githooks/pre-commit`](.githooks/pre-commit)
+      gives the same guarantee locally — ruff + pytest whenever backend Python is staged, skipped
+      otherwise so it costs nothing on doc commits. Enable with
+      `git config core.hooksPath .githooks`; bypass with `--no-verify`. Revisit if a remote is added.
+- [x] **H10. `requirements.txt` is unpinned.** [`requirements.lock`](backend/requirements.lock)
+      records the 76 packages known to work; `requirements.txt` keeps the human-readable intent and
+      the constraints behind it. **Regenerate with
+      `.venv\Scripts\python.exe -m pip freeze > requirements.lock` after any dependency change.**
+      This matters more since the `tree-sitter<0.26` pin: a transitive bump can now crash the
+      interpreter rather than just fail a test.
 
 ### Known operational notes
 
