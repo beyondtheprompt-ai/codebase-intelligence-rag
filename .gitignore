@@ -1,0 +1,65 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+ENV/
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+
+# ---- Node / Next.js ----
+node_modules/
+.next/
+out/
+.npm/
+*.tsbuildinfo
+.pnp.*
+.yarn/
+
+# ---- Secrets ----
+.env
+.env.*
+!.env.example
+
+# ---- Runtime data (never commit) ----
+# Embedded Qdrant storage, SQLite DBs, cloned repositories under analysis
+data/
+repos/
+*.db
+*.sqlite
+*.sqlite3
+
+# ---- Model caches ----
+.cache/
+models/
+*.gguf
+*.safetensors
+
+# ---- Logs ----
+*.log
+logs/
+
+# ---- IDE / OS ----
+.vscode/*
+# Committed: points the editor at backend/.venv so imports resolve.
+!.vscode/settings.json
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ---- Claude Code ----
+.claude/settings.local.json

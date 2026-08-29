@@ -1,0 +1,17 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# `pythonpath` lets tests import `app.*` without an editable install.
+pythonpath = ["."]
+# CRITICAL: tests/fixtures/tiny_repo/ contains files named test_*.py that are
+# FIXTURE DATA, not tests. Without this, pytest tries to collect and import them
+# (and would choke on broken.py). Never remove.
+norecursedirs = ["fixtures", ".venv", "__pycache__", "node_modules"]
+asyncio_mode = "auto"
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

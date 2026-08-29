@@ -1,0 +1,41 @@
+# Codebase Intelligence RAG — backend dependencies
+#
+# CONSTRAINT: this dev machine has no C compiler (no cl/gcc). Every package here
+# must ship a prebuilt Windows wheel. If a dependency wants to build from source,
+# find an alternative rather than installing MSVC Build Tools.
+#
+# torch is intentionally the CPU build (PyPI default). The GPU has ~6 GB VRAM and
+# Ollama needs ~4.7 GB of it for qwen2.5-coder:7b — keeping embeddings and the
+# reranker on CPU avoids contention with the LLM.
+
+# ---- API ----
+fastapi>=0.115
+uvicorn[standard]>=0.32
+pydantic>=2.9
+pydantic-settings>=2.6
+
+# ---- Persistence ----
+SQLAlchemy>=2.0
+# Phase 10 swaps SQLite -> Postgres; driver added then.
+
+# ---- Vector store (embedded local mode until Phase 5) ----
+qdrant-client>=1.12
+
+# ---- Embeddings ----
+sentence-transformers>=3.3
+
+# ---- LLM ----
+ollama>=0.4
+
+# ---- Code parsing (Phase 2; installed now so the 0.4 spike can verify the wheels) ----
+tree-sitter>=0.23
+tree-sitter-python>=0.23
+tree-sitter-typescript>=0.23
+
+# ---- Ingestion helpers ----
+pathspec>=0.12
+
+# ---- Testing ----
+pytest>=8.3
+pytest-asyncio>=0.24
+httpx>=0.27
