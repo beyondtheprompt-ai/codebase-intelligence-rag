@@ -164,3 +164,22 @@ Deliberate, and worth stating plainly:
 - v1 covers **public repositories**, Python and TypeScript, single-user, single-turn chat.
 - Answers are only as good as retrieval. When the right code is not found, the system says so
   rather than inventing an answer.
+
+## How this was built
+
+Built with Claude Code, against a written specification and gated by tests. The process is
+visible in the repository rather than hidden by it:
+
+- **[CLAUDE.md](CLAUDE.md)** pins the architecture, engineering rules, and data contracts —
+  decided once, then held. *"Parse, don't split"* and *"the LLM is not the search engine"* are
+  constraints the implementation is not permitted to violate.
+- **[.claude/skills/](.claude/skills/)** is ~1,200 lines of project-specific standards: how
+  tests are written here, how a provider adapter is added, why
+  `backend/tests/fixtures/tiny_repo/` must never be reformatted (tests assert its exact line
+  numbers), what closing out a phase requires.
+- **[ROADMAP.md](ROADMAP.md)** gates every phase behind a definition of done. Phase N+1 does
+  not begin until Phase N's DoD passes.
+- Verification is mechanical, not vibes: 377 tests, `ruff`, and a pre-commit hook running both.
+
+The hard part was never typing the code. It was diagnosing why the answers were wrong — the
+redirect bug above — and recognising that the fix was structural rather than a better prompt.
