@@ -6,12 +6,14 @@ Step-by-step build plan, Phase 0 → Phase 10. Each step is roughly one commit. 
 - **Rules and contracts** → [CLAUDE.md](CLAUDE.md)
 - **Full detail on any subsystem** → [codebase_intelligence_rag_project_spec.md](codebase_intelligence_rag_project_spec.md)
 
-**Current position: Phase 0 COMPLETE · Phase 1 IN PROGRESS (7 of 11 steps).**
+**Current position: Phase 0 COMPLETE · Phase 1 IN PROGRESS (9 of 11 steps).**
 
-▶ **Resume at step 1.8** (`LLMProvider` + `OllamaProvider`). The ingestion half of the
-system is **working end to end over HTTP**: a GitHub URL can be registered, ingested with
-live progress, searched, and deleted. What remains is generation — the LLM, the context
-builder and chat endpoint, the thin UI, and the test suite.
+▶ **Resume at step 1.10** (thin Next.js UI), then 1.11 (test suite).
+
+**The Phase 1 DoD is functionally met**: a GitHub URL can be registered, ingested with live
+progress, searched, asked a natural-language question, and answered with `file:line`
+citations that resolve to real source. Verified against `psf/requests` — 63 files, 521
+chunks, 120s. Only the UI and the committed test suite remain.
 
 ---
 
@@ -69,7 +71,7 @@ Apply to every step, in every phase:
 - [x] **1.6** [`retrieval/base.py`](backend/app/retrieval/base.py) (`VectorStore` ABC + `SearchResult`) + [`qdrant_store.py`](backend/app/retrieval/qdrant_store.py) — embedded `QdrantClient(path=...)`, single collection, `repository_id` a **required keyword-only argument** on every read, so a cross-repo leak has to be deliberate rather than a forgotten filter. Collection provenance (`embedding_model` + `dimension`) is stored in a reserved point and verified on every open — a model swap raises `CollectionMismatchError` instead of silently returning plausible nonsense. Sparse vector slot declared now so Phase 3 needs no rebuild. **Verified: two repositories indexed side by side, zero leakage in either direction; delete removes one and leaves the other intact; both guards fire.**
 - [x] **1.7** [`ingestion/pipeline.py`](backend/app/ingestion/pipeline.py) + [`api/repositories.py`](backend/app/api/repositories.py) + [`schemas.py`](backend/app/schemas.py) — full clone → filter → chunk → embed → index orchestration as a `BackgroundTasks` job, progress written to `IngestionJob` after every stage. Endpoints: `POST /repositories` (idempotent — deterministic ids mean re-posting a URL returns 200 with the existing row, not a duplicate), `GET`/`DELETE /{id}`, `POST /{id}/ingest` (409 if one is already running), `GET /{id}/ingestion-status`. `ensure_collection` runs **first** so a model mismatch fails in a second rather than after a minute of cloning. **Verified end-to-end against `psf/requests`: 63 files → 521 chunks in 120s, 0 failures; DELETE cascade removed vectors, clone, and rows completely.**
 - [x] **1.8** [`generation/base.py`](backend/app/generation/base.py) (`LLMProvider` ABC) + [`ollama_provider.py`](backend/app/generation/ollama_provider.py) — chat-style generation with config-driven temperature and `num_ctx`, `is_available()` for health checks, and typed `LLMError` (a missing model returns the exact `ollama pull` command rather than a stack trace). Both models now warm in one background daemon thread at startup — sequential, not parallel, since loading a 4.7 GB LLM alongside the embedder competes for memory for no gain. **Measured: 7.7s cold load, then 1.2s for a code question.**
-- [ ] **1.9** `generation/context_builder.py` + `prompt_builder.py` (the spec §20 evidence format) + `POST /{id}/chat`
+- [x] **1.9** [`generation/context_builder.py`](backend/app/generation/context_builder.py) + [`prompt_builder.py`](backend/app/generation/prompt_builder.py) + [`api/chat.py`](backend/app/api/chat.py) — spec §20 evidence format with numbered `[Source N]` blocks, a budgeted context (overflow is reported, never silently dropped), the spec §21 system prompt, and citation resolution that **discards any source id the model invents**. **Verified: cited `[Source 47]` when only 2 existed → dropped; answers on `psf/requests` cite real files with valid line ranges.**
 - [ ] **1.10** Thin Next.js UI — repo URL input, ingestion progress poll, chat box, citation list (not yet clickable)
 - [ ] **1.11** Tests — loader/filter/chunker units + one end-to-end ingest→ask
 
@@ -90,6 +92,14 @@ Apply to every step, in every phase:
 - [ ] **2.7** Tests asserting **exact** symbols and line numbers from `tiny_repo`, plus a deliberately-broken file that must not abort ingestion
 
 **DoD:** chunks are functions/classes/methods with accurate line numbers · a syntactically broken file logs an error and the run completes.
+
+> **Evidence this phase is necessary, captured during step 1.9.** Asked how `psf/requests`
+> handles redirects, the model claimed `get`/`post`/`put` default `allow_redirects` to
+> `False`. They do not — only `head()` does. The naive chunk `src/requests/api.py:105-144`
+> straddles a function boundary, splicing the tail of `head()` (including its
+> `kwargs.setdefault("allow_redirects", False)`) onto the signatures of `post()` and
+> `put()`. The model read the chunk correctly; the chunk was a lie. **No prompt
+> engineering fixes this — only chunking on symbol boundaries does.**
 
 ---
 

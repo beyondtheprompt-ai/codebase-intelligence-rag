@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import repositories
+from app.api import chat, repositories
 from app.config import get_settings
 from app.database.connection import init_db
 from app.embeddings.sentence_transformer import get_embedding_provider
@@ -73,6 +73,7 @@ app.add_middleware(
 )
 
 app.include_router(repositories.router)
+app.include_router(chat.router)
 
 
 @app.get("/health", tags=["system"])

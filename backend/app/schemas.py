@@ -86,3 +86,26 @@ class SearchResponse(BaseModel):
     query: str
     repository_id: str
     hits: list[SearchHit]
+
+
+class ChatRequest(BaseModel):
+    """Question about one repository.
+
+    `history` is accepted and ignored in v1. It exists now so multi-turn chat can
+    be added later without a breaking schema change (CLAUDE.md rule 6).
+    """
+
+    question: str = Field(..., min_length=1, examples=["How does authentication work?"])
+    history: list[dict] = Field(default_factory=list)
+    top_k: int | None = Field(default=None, ge=1, le=20)
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    citations: list[Citation]
+    repository_id: str
+    model: str
+    #: How many retrieved chunks were put in front of the model.
+    sources_considered: int
+    #: True when lower-ranked evidence was dropped to fit the context window.
+    context_truncated: bool = False
