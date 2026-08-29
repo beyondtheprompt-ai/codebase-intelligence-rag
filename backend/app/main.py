@@ -15,6 +15,7 @@ from app.api import repositories
 from app.config import get_settings
 from app.database.connection import init_db
 from app.embeddings.sentence_transformer import get_embedding_provider
+from app.generation.ollama_provider import get_llm_provider
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -22,13 +23,17 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
-def _warm_embedder() -> None:
-    """Load the embedding model off the startup path.
+def _warm_models() -> None:
+    """Load the embedding model and the LLM off the startup path.
 
-    It takes ~40s and would otherwise stall boot (painful under --reload). Doing
-    it in a daemon thread means the server answers immediately while the model
-    loads; the loader holds a lock, so a request arriving early simply waits
-    rather than triggering a second load.
+    Between them they take the better part of a minute and would otherwise stall
+    boot (painful under --reload). A daemon thread lets the server answer
+    immediately while they load; both loaders are guarded, so a request arriving
+    early waits rather than triggering a second load.
+
+    Sequential, not parallel: loading a 4.7 GB LLM and an embedding model at the
+    same moment competes for memory for no benefit. The embedder goes first
+    because ingestion needs it before any question can be asked.
     """
     try:
         get_embedding_provider().warm()
@@ -36,12 +41,18 @@ def _warm_embedder() -> None:
     except Exception:  # noqa: BLE001 - a failed warm must not kill the server
         logger.exception("Embedding model failed to warm; will retry on first use")
 
+    try:
+        get_llm_provider().warm()
+        logger.info("LLM ready")
+    except Exception:  # noqa: BLE001
+        logger.exception("LLM failed to warm; will retry on first use")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings.ensure_dirs()
     init_db()
-    threading.Thread(target=_warm_embedder, name="warm-embedder", daemon=True).start()
+    threading.Thread(target=_warm_models, name="warm-models", daemon=True).start()
     yield
 
 
