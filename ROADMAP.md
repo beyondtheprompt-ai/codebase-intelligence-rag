@@ -6,11 +6,12 @@ Step-by-step build plan, Phase 0 → Phase 10. Each step is roughly one commit. 
 - **Rules and contracts** → [CLAUDE.md](CLAUDE.md)
 - **Full detail on any subsystem** → [codebase_intelligence_rag_project_spec.md](codebase_intelligence_rag_project_spec.md)
 
-**Current position: Phase 0 COMPLETE · Phase 1 IN PROGRESS (5 of 11 steps).**
+**Current position: Phase 0 COMPLETE · Phase 1 IN PROGRESS (6 of 11 steps).**
 
-▶ **Resume at step 1.6** (`VectorStore` + `QdrantVectorStore`). Steps 1.1–1.5 are done and
-verified: a repository can be cloned, filtered, chunked, and embedded. What remains is
-storage and search, the orchestrator and API, the LLM, the thin UI, and tests.
+▶ **Resume at step 1.7** (ingestion orchestrator + repository API). Steps 1.1–1.6 are done
+and verified: a repository can be cloned, filtered, chunked, embedded, indexed, and
+searched. Every building block exists — what remains is wiring them into a pipeline
+behind HTTP endpoints, adding the LLM, the thin UI, and tests.
 
 ---
 
@@ -65,7 +66,7 @@ Apply to every step, in every phase:
 - [x] **1.3** [`ingestion/language_detector.py`](backend/app/ingestion/language_detector.py) — extension→language map (spec §6 set), byte-weighted percentages using largest-remainder so they sum to exactly 100, docs/config languages excluded from the code breakdown. **⚠️ No unit tests yet — step 1.11.**
 - [x] **1.4** [`chunking/naive_chunker.py`](backend/app/chunking/naive_chunker.py) — **deliberately temporary, replaced in Phase 2.** Defines the lasting `CodeChunk` contract (CLAUDE.md payload shape, 1-indexed inclusive lines, deterministic uuid5 ids that double as Qdrant point ids). Windows close on a line *or* character budget, so long-line files stay inside the embedder's token limit; forward progress is guaranteed even if overlap ≥ window. **Verified: every chunk round-trips exactly against its source line range, full coverage, no gaps.**
 - [x] **1.5** [`embeddings/base.py`](backend/app/embeddings/base.py) (`EmbeddingProvider` ABC) + [`sentence_transformer.py`](backend/app/embeddings/sentence_transformer.py) — lazy thread-safe single load with an explicit `warm()`, normalized vectors (cosine becomes a dot product), and a loud `DimensionMismatchError` if the model's width disagrees with config. **Documents and queries are separate methods**: BGE is asymmetric and wants an instruction prefix on the query only — collapsing them into one `embed()` is a silent accuracy loss. **Measured: ~42s first load, 1.7s for 8 chunks on CPU.**
-- [ ] **1.6** `VectorStore` interface + `QdrantVectorStore` (embedded, `QdrantClient(path=...)`). **Single collection with a `repository_id` payload filter applied on every query** — this makes the isolation rule structural rather than a thing you remember.
+- [x] **1.6** [`retrieval/base.py`](backend/app/retrieval/base.py) (`VectorStore` ABC + `SearchResult`) + [`qdrant_store.py`](backend/app/retrieval/qdrant_store.py) — embedded `QdrantClient(path=...)`, single collection, `repository_id` a **required keyword-only argument** on every read, so a cross-repo leak has to be deliberate rather than a forgotten filter. Collection provenance (`embedding_model` + `dimension`) is stored in a reserved point and verified on every open — a model swap raises `CollectionMismatchError` instead of silently returning plausible nonsense. Sparse vector slot declared now so Phase 3 needs no rebuild. **Verified: two repositories indexed side by side, zero leakage in either direction; delete removes one and leaves the other intact; both guards fire.**
 - [ ] **1.7** Ingestion orchestrator + `POST /repositories`, `POST /{id}/ingest` (FastAPI `BackgroundTasks`), `GET /{id}/ingestion-status` with progress %
 - [ ] **1.8** `LLMProvider` interface + `OllamaProvider`
 - [ ] **1.9** `generation/context_builder.py` + `prompt_builder.py` (the spec §20 evidence format) + `POST /{id}/chat`
