@@ -19,6 +19,68 @@ chunks, 120s. Guarded by 231 tests in 2.8s.
 
 ---
 
+## Project health — audited 2026-08-29
+
+Re-run these four before trusting anything below; they are the whole health check.
+
+| Check | Command | Expected |
+|---|---|---|
+| Backend tests | `cd backend && .venv\Scripts\python.exe -m pytest tests` | **231 passed**, ~3s |
+| Environment | `.venv\Scripts\python.exe scripts\spike_environment.py` | **7/7** |
+| Frontend types | `cd frontend && npx tsc --noEmit` | silent |
+| Frontend build | `npm run build` | passes |
+
+**Verdict: no defects in application logic.** No TODO/FIXME/HACK anywhere in source, working
+tree clean, 80 files tracked over 16 commits. What is thin is the scaffolding *around* the
+code, itemised below.
+
+**Progress: 18 of 67 steps (27%).** Phases 0 and 1 complete; step 3.1 retired early by the
+Phase 0 spike.
+
+**MVP: 8 of 12 (spec §36).** Missing items 4, 5, 8, 9 — parsing, semantic chunking, lexical
+search, hybrid retrieval — which are exactly Phases 2 and 3. Finishing Phase 3 completes the
+MVP. Do not describe the MVP as delivered before then.
+
+### Housekeeping backlog
+
+Found by the audit, none blocking. Worth clearing **before Phase 2**, because item 1 means
+new code currently lands unlinted and Phase 2 adds a lot of it.
+
+- [ ] **H1. `ruff` is configured but not installed** — `pyproject.toml` selects `E,F,I,UP,B`
+      yet ruff is absent from `requirements.txt`, so the linter has never run. Add it.
+- [ ] **H2. Silence the FastAPI false positives** — 8× `B008` on `Depends()` in argument
+      defaults, which is the correct FastAPI idiom. Without
+      `[tool.ruff.lint.flake8-bugbear] extend-immutable-calls = ["fastapi.Depends"]`
+      the noise buries real findings and the linter gets ignored.
+- [ ] **H3. Exclude the fixture repo from ruff** — it lints `tests/fixtures/tiny_repo/`,
+      including `broken.py`, which is *deliberately* unparseable. pytest already excludes it
+      via `norecursedirs`; ruff needs its own `exclude`.
+- [ ] **H4. `zip()` without `strict=`** in `app/retrieval/qdrant_store.py:187`. Not a live
+      bug — an explicit length check raises three lines above — but the guard is free.
+- [ ] **H5. Write a root `README.md`** — what the project is, how to run both halves, what
+      works today. The repo has none.
+- [ ] **H6. Add `.gitattributes`** (`* text=auto eol=lf`) — every `git add` currently warns
+      about CRLF conversion.
+- [ ] **H7. Three lines over the 100-char limit**; `IngestionStatus` could be `StrEnum`
+      (`UP042`). Cosmetic.
+- [ ] **H8. Frontend has no tests.** At minimum, cover the `[Source N]` → chip renumbering in
+      `components/Answer.tsx`: it is pure logic, it is the product's signature, and a silent
+      break there mislabels evidence.
+- [ ] **H9. No CI.** Nothing runs the 231 tests automatically.
+- [ ] **H10. `requirements.txt` is unpinned** (`>=` only, no lock). A transitive update can
+      break the build with no record of what changed.
+
+### Known operational notes
+
+- **Embedded Qdrant locks `data/qdrant` to one process.** Stop the API server before running
+  anything else that opens the real store. Tests are unaffected — they use `tmp_path`.
+- `data/` holds ~14 MB of live state: an indexed `psf/requests` clone and its vectors. It is
+  gitignored, and leaving it means the UI has something to demo immediately.
+- Ollama evicts the model after ~5 minutes idle, so the first question after a pause pays the
+  cold start again. Startup warms it; a long gap un-warms it.
+
+---
+
 ## Cross-cutting conventions
 
 Apply to every step, in every phase:
@@ -224,3 +286,4 @@ Append a line per completed phase — date, what shipped, anything that surprise
 | Date | Phase | Notes |
 |---|---|---|
 | 2026-08-27 | **0 — Foundations** | 37 tests green, spike 7/7. Two surprises: the jina code-embedding model is incompatible with transformers 5.x (swapped to `bge-base-en-v1.5`), and Ollama's cold start costs ~37s. Good news: embedded Qdrant does full hybrid search, so Phase 3 loses its main risk. |
+| 2026-08-29 | **1 — Basic RAG** | Complete, 11/11. 231 tests in 2.8s. Verified end to end on `psf/requests`: 63 files → 521 chunks in 120s, answers cite real files with valid line ranges. Two things worth carrying forward. **(a)** An answer was confidently wrong because a naive chunk straddled a function boundary — the model read it correctly and the chunk lied. That is the case Phase 2 must fix and the strongest entry for the Phase 9 ablation. **(b)** Dense-only retrieval ranked `login.py` above `jwt_utils.py` for "where is the JWT token created", and put `HISTORY.md` in 4 of 8 sources — the exact weakness Phases 3 and 4 address. Audit the same day found no logic defects but ten scaffolding gaps, now tracked as the Housekeeping backlog above. |

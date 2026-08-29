@@ -16,19 +16,37 @@ This is **not** a generic document-RAG chatbot. The core design principle: **cod
 
 ## Current status
 
-**▶ You are here: Phase 0 complete. Phase 1 (Basic RAG) is next.**
+**▶ You are here: Phases 0 and 1 COMPLETE (18 of 67 steps, 27%). Phase 2 is next.**
 
-- **Next action: step 1.1 in [ROADMAP.md](ROADMAP.md)** — `repository_loader.py`.
+- **Next action: step 2.1 in [ROADMAP.md](ROADMAP.md)** — add the tree-sitter wheels.
+  Read the boxed note under the Phase 2 DoD first: step 1.9 produced a concrete,
+  reproducible failure that is exactly what this phase exists to fix.
+- **Before Phase 2, consider the Housekeeping backlog in [ROADMAP.md](ROADMAP.md)** — ~20 min
+  of tooling gaps found by the 2026-08-29 audit. The linter is currently decorative
+  (configured but not installed), which matters more as new code lands.
 - Build phases **in order**. Each phase's DoD is a hard gate — do not start phase N+1 until phase N's DoD passes.
 - **Phases 0–4 run Docker-free** (embedded Qdrant + SQLite). Docker Desktop is installed at Phase 5, when Neo4j is genuinely needed.
 
-**Commands** (from `backend/`):
+**The MVP is 8 of 12 (spec §36).** Done: URL input, cloning, filtering, embeddings,
+vector DB, LLM answering, file+line citations, chat UI. **Missing: items 4, 5, 8, 9 —
+parsing, semantic chunking, lexical search, hybrid retrieval.** Those are precisely
+Phases 2 and 3, so *finishing Phase 3 completes the MVP*.
+
+**Commands:**
 
 ```bash
-.venv\Scripts\python.exe -m pytest tests            # 37 passing
+# backend/ — API on :8000
+.venv\Scripts\python.exe -m pytest tests                    # 231 passing, ~3s
 .venv\Scripts\python.exe -m uvicorn app.main:app --reload
-.venv\Scripts\python.exe scripts\spike_environment.py   # environment doctor, 7 checks
+.venv\Scripts\python.exe scripts\spike_environment.py        # environment doctor, 7 checks
+
+# frontend/ — UI on :3000 (backend must be running)
+npm run dev
+npm run build                                                # strict TS, must stay clean
 ```
+
+Embedded Qdrant locks `data/qdrant` to **one process** — stop the server before running
+anything else that opens the real store.
 
 ## Architecture summary
 
@@ -105,9 +123,9 @@ frontend/
 
 | Phase | Adds | Status |
 |---|---|---|
-| 0 — Foundations | git, skeleton, **environment spike**, pytest + fixtures, SQLite models | **done** (37 tests, spike 7/7) |
-| 1 — Basic RAG | clone → filter → naive chunks → embeddings → Qdrant → LLM Q&A + thin UI | **▶ current** |
-| 2 — Code-aware parsing | tree-sitter; functions/classes/methods/imports become the chunks | not started |
+| 0 — Foundations | git, skeleton, **environment spike**, pytest + fixtures, SQLite models | **done** (spike 7/7) |
+| 1 — Basic RAG | clone → filter → naive chunks → embeddings → Qdrant → LLM Q&A + thin UI | **done** (231 tests; verified on `psf/requests`) |
+| 2 — Code-aware parsing | tree-sitter; functions/classes/methods/imports become the chunks | **▶ current** |
 | 3 — Hybrid retrieval | dense + sparse fusion | not started |
 | 4 — Reranking | cross-encoder reranks 20–50 candidates → top 5–10 | not started |
 | 5 — Code graph | CALLS/IMPORTS/DEFINES/USES/TESTS edges; SQLite → Neo4j | not started |
