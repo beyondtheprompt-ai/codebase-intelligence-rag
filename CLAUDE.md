@@ -16,27 +16,27 @@ This is **not** a generic document-RAG chatbot. The core design principle: **cod
 
 ## Current status
 
-**▶ You are here: Phases 0 and 1 COMPLETE (18 of 67 steps, 27%). Phase 2 is next.**
+**▶ You are here: Phases 0, 1 and 2 COMPLETE (25 of 67 steps, 37%). Phase 3 is next.**
 
-- **Next action: step 2.1 in [ROADMAP.md](ROADMAP.md)** — add the tree-sitter wheels.
-  Read the boxed note under the Phase 2 DoD first: step 1.9 produced a concrete,
-  reproducible failure that is exactly what this phase exists to fix.
-- **Before Phase 2, consider the Housekeeping backlog in [ROADMAP.md](ROADMAP.md)** — ~20 min
-  of tooling gaps found by the 2026-08-29 audit. The linter is currently decorative
-  (configured but not installed), which matters more as new code lands.
+- **Next action: step 3.2 in [ROADMAP.md](ROADMAP.md)** — sparse vectors alongside the
+  dense ones (3.1 was settled back in the Phase 0 spike). Finishing Phase 3 completes the MVP.
+- **`tree-sitter` is pinned `>=0.25,<0.26`.** 0.26.0 crashes the interpreter outright
+  on real files — see the boxed warning under the Phase 2 DoD before touching that pin.
+- Housekeeping **H8–H10 remain** (no frontend tests, no CI, unpinned requirements). None block Phase 3.
 - Build phases **in order**. Each phase's DoD is a hard gate — do not start phase N+1 until phase N's DoD passes.
 - **Phases 0–4 run Docker-free** (embedded Qdrant + SQLite). Docker Desktop is installed at Phase 5, when Neo4j is genuinely needed.
 
-**The MVP is 8 of 12 (spec §36).** Done: URL input, cloning, filtering, embeddings,
-vector DB, LLM answering, file+line citations, chat UI. **Missing: items 4, 5, 8, 9 —
-parsing, semantic chunking, lexical search, hybrid retrieval.** Those are precisely
-Phases 2 and 3, so *finishing Phase 3 completes the MVP*.
+**The MVP is 10 of 12 (spec §36).** Done: URL input, cloning, filtering, **Python +
+TypeScript parsing, semantic chunks**, embeddings, vector DB, LLM answering, file+line
+citations, chat UI. **Missing: items 8 and 9 — lexical search and hybrid retrieval.**
+Those are precisely Phase 3, so *finishing Phase 3 completes the MVP*.
 
 **Commands:**
 
 ```bash
 # backend/ — API on :8000
-.venv\Scripts\python.exe -m pytest tests                    # 231 passing, ~3s
+.venv\Scripts\python.exe -m pytest tests                    # 317 passing, ~3s
+.venv\Scripts\python.exe -m ruff check app tests scripts     # must stay clean
 .venv\Scripts\python.exe -m uvicorn app.main:app --reload
 .venv\Scripts\python.exe scripts\spike_environment.py        # environment doctor, 7 checks
 
@@ -47,6 +47,18 @@ npm run build                                                # strict TS, must s
 
 Embedded Qdrant locks `data/qdrant` to **one process** — stop the server before running
 anything else that opens the real store.
+
+**Frontend skills (`.claude/skills/`).** The UI identity is pinned, so the craft rules live as
+project skills rather than being re-derived each session:
+
+| Skill | Use it when |
+|---|---|
+| `concordance-ui` | building or changing anything under `frontend/` — palette (with measured contrast), type roles, surfaces, layout, component recipes, copy |
+| `concordance-motion` | adding animation, hover/focus, loading, or streaming behaviour; ships `tokens.css` to append to `globals.css` |
+| `ui-polish-pass` | before calling any frontend work done, and at the end of Phase 8 |
+
+These *narrow* the generic `frontend-design` plugin skill: the aesthetic direction is already
+decided (see the design memory), so don't re-open it.
 
 ## Architecture summary
 
@@ -68,7 +80,7 @@ QUERY:      question → query analyzer (intent) → hybrid retrieval (dense + s
 |---|---|---|
 | Backend | Python + FastAPI | |
 | Frontend | Next.js + React + TypeScript + Tailwind CSS | |
-| Parsing | tree-sitter (Python `ast` as supplement where useful) | |
+| Parsing | tree-sitter, **pinned `>=0.25,<0.26`** | 0.26.0 access-violates on real files; see the Phase 2 DoD note. Grammars: Python, TypeScript, and `.js`/`.jsx` via the tsx grammar |
 | Vector DB | **Qdrant** — embedded local (`QdrantClient(path=...)`) for Phases 0–4, server in Docker from Phase 5 | single collection, `repository_id` payload filter on every query |
 | Lexical / BM25 role | **Qdrant sparse vectors** (native hybrid query) — *verified working in embedded mode* | no separate BM25 index or its lifecycle to manage |
 | Embeddings | **Local sentence-transformers** — `BAAI/bge-base-en-v1.5` (768-dim, 512-token limit) | via `EmbeddingProvider`. See the note below on why not a code-specific model |
@@ -125,8 +137,8 @@ frontend/
 |---|---|---|
 | 0 — Foundations | git, skeleton, **environment spike**, pytest + fixtures, SQLite models | **done** (spike 7/7) |
 | 1 — Basic RAG | clone → filter → naive chunks → embeddings → Qdrant → LLM Q&A + thin UI | **done** (231 tests; verified on `psf/requests`) |
-| 2 — Code-aware parsing | tree-sitter; functions/classes/methods/imports become the chunks | **▶ current** |
-| 3 — Hybrid retrieval | dense + sparse fusion | not started |
+| 2 — Code-aware parsing | tree-sitter; functions/classes/methods/imports become the chunks | **done** (317 tests; 991 semantic chunks on `psf/requests`) |
+| 3 — Hybrid retrieval | dense + sparse fusion | **▶ current** |
 | 4 — Reranking | cross-encoder reranks 20–50 candidates → top 5–10 | not started |
 | 5 — Code graph | CALLS/IMPORTS/DEFINES/USES/TESTS edges; SQLite → Neo4j | not started |
 | 6 — Graph-enhanced RAG | query intent + graph expansion feed the context builder | not started |
@@ -243,7 +255,8 @@ Autonomous coding agent · automatic code modification/execution/deployment · p
 
 - **pytest from Phase 1** — each phase ships with its tests; don't defer them.
 - **`backend/tests/fixtures/tiny_repo/`** — a hand-built ~6-file Python repo with deliberately known symbols and line numbers. Unit tests assert those line numbers exactly, so **never casually reformat it**: a stray blank line breaks the parsing tests by design.
-- Integration + evaluation run against [`psf/requests`](https://github.com/psf/requests) **pinned at a fixed commit** (small, well-known, pure Python). A small TypeScript repo joins at Phase 2.
+- **`backend/tests/fixtures/tiny_ts/`** — the TypeScript counterpart, added at Phase 2. Same rule: exact line numbers are asserted against it. Kept separate from `tiny_repo` so that fixture's exhaustive file-list guards stay intact.
+- Integration + evaluation run against [`psf/requests`](https://github.com/psf/requests) **pinned at a fixed commit** (small, well-known, pure Python).
 - Include a deliberately-broken source file in the fixtures — ingestion resilience (rule 5 above) must be tested, not assumed.
 - Off-by-one line offsets are the most likely silent bug in this system. Test chunk boundaries and citation ranges directly.
 

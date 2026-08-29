@@ -155,15 +155,42 @@ cd frontend && npm run dev                                                  # :3
 
 *Replace text windows with real code units. This is what separates the project from a document-RAG demo.*
 
-- [ ] **2.1** Add `tree-sitter`, `tree-sitter-python`, `tree-sitter-typescript` (prebuilt wheels)
-- [ ] **2.2** `parsing/parser.py` interface + `tree_sitter_parser.py`; per-language `.scm` queries for functions, classes, methods, imports
-- [ ] **2.3** `parsing/symbol_extractor.py` → `Symbol` dataclass (name, qualified name, kind, line range, parent, docstring, decorators)
-- [ ] **2.4** `chunking/code_chunker.py` — semantic chunks per spec §9; parent context preserved; **oversized-symbol sub-splitting with overlap** (children inherit symbol metadata); file-level chunk for imports/module docstring; markdown section chunking
-- [ ] **2.5** Swap the naive chunker out; chunk metadata now carries `symbol`, `parent_symbol`, `chunk_type`
-- [ ] **2.6** Resilience — per-file try/except, log the failure, continue the run
-- [ ] **2.7** Tests asserting **exact** symbols and line numbers from `tiny_repo`, plus a deliberately-broken file that must not abort ingestion
+- [x] **2.1** ~~Add `tree-sitter`, `tree-sitter-python`, `tree-sitter-typescript`~~ — wheels were already installed in Phase 0. **Now pinned `tree-sitter>=0.25,<0.26`;** see the boxed note below.
+- [x] **2.2** `parsing/parser.py` (`CodeParser`, `ParseResult`) + `tree_sitter_parser.py` + `queries/python.scm`, `queries/typescript.scm`
+- [x] **2.3** `parsing/symbol_extractor.py` → `Symbol` dataclass, plus the language-agnostic rules (qualified names, containment parenting, method/test classification, docstring cleanup)
+- [x] **2.4** `chunking/code_chunker.py` — symbol chunks + residual chunks, oversized sub-splitting with overlap, markdown section chunking, configuration typing
+- [x] **2.5** Pipeline swapped to the semantic chunker; `symbol`, `parent_symbol` and real `chunk_type` values now reach the payload
+- [x] **2.6** Resilience — parser failure logs and falls back to line windows; the run continues
+- [x] **2.7** 85 new tests (`test_parser.py`, `test_code_chunker.py`) asserting exact symbols and line numbers against `tiny_repo` and the new `tiny_ts` fixture
 
-**DoD:** chunks are functions/classes/methods with accurate line numbers · a syntactically broken file logs an error and the run completes.
+**DoD:** chunks are functions/classes/methods with accurate line numbers · a syntactically broken file logs an error and the run completes. — **met 2026-08-29.**
+
+> **The regression is fixed, and pinned as a test.** Re-cut with the parser,
+> `src/requests/api.py` yields one chunk per function: `head` is `102-114` and
+> `post` is `117-134`, so `allow_redirects` can no longer appear under another
+> function's signature. `test_allow_redirects_never_leaks_out_of_head` locks it in.
+> Across `psf/requests`: **63 files → 991 semantic chunks** (was 521 naive), and
+> **89% carry a real symbol or documentation section** rather than a line range.
+
+> **Two design decisions worth knowing before Phase 3.**
+> **(a) Content stays verbatim.** A chunk's text is the file's own lines, so
+> `content` pasted back at `start_line` reproduces the file. Parent context is
+> carried in metadata (`symbol` is qualified — `UserRepository.get_user`) rather
+> than by prepending a synthetic `class ...:` header, which would break that.
+> **(b) Every line stays reachable.** Symbol chunks cover the definitions and
+> *residual* chunks cover everything between them — module docstrings, imports,
+> top-level constants, a trailing `if __name__ == "__main__":`. Containers are cut
+> down to their header so a class is not stored twice, once whole and once per method.
+
+> **⚠ `tree-sitter` is pinned below 0.26 — do not loosen it casually.**
+> 0.26.0 does not raise on the Phase 2 workload; it **access-violates and takes the
+> interpreter down**. It is reproducible on `psf/requests`'
+> `src/requests/adapters.py` and is a library regression, not a call-pattern
+> problem — the identical code is stable across repeated runs on 0.25.2.
+> `test_parser_does_not_crash_on_a_large_real_file` is the guard, and it was
+> verified to actually kill the test run on 0.26.0 before being kept. Note the
+> failure mode: on a bad version the pytest *process* dies, so the symptom is a
+> crashed run rather than a red test.
 
 > **Evidence this phase is necessary, captured during step 1.9.** Asked how `psf/requests`
 > handles redirects, the model claimed `get`/`post`/`put` default `allow_redirects` to
@@ -288,3 +315,4 @@ Append a line per completed phase — date, what shipped, anything that surprise
 |---|---|---|
 | 2026-08-27 | **0 — Foundations** | 37 tests green, spike 7/7. Two surprises: the jina code-embedding model is incompatible with transformers 5.x (swapped to `bge-base-en-v1.5`), and Ollama's cold start costs ~37s. Good news: embedded Qdrant does full hybrid search, so Phase 3 loses its main risk. |
 | 2026-08-29 | **1 — Basic RAG** | Complete, 11/11. 231 tests in 2.8s. Verified end to end on `psf/requests`: 63 files → 521 chunks in 120s, answers cite real files with valid line ranges. Two things worth carrying forward. **(a)** An answer was confidently wrong because a naive chunk straddled a function boundary — the model read it correctly and the chunk lied. That is the case Phase 2 must fix and the strongest entry for the Phase 9 ablation. **(b)** Dense-only retrieval ranked `login.py` above `jwt_utils.py` for "where is the JWT token created", and put `HISTORY.md` in 4 of 8 sources — the exact weakness Phases 3 and 4 address. Audit the same day found no logic defects but ten scaffolding gaps, now tracked as the Housekeeping backlog above. |
+| 2026-08-29 | **2 — Code-aware parsing** | Complete, 7/7. 317 tests in 2.8s (85 new). The `allow_redirects` failure that justified this phase is fixed and pinned as a regression test. `psf/requests` now yields 991 semantic chunks from 63 files, 89% carrying a real symbol. Biggest surprise by far: **`tree-sitter` 0.26.0 segfaults the interpreter** on a mid-sized real file — hours went into proving it was the library and not our code (it reproduces with a plain `Parser`/`Query`/`QueryCursor` script, and 0.25.2 is stable across repeated runs). Pinned `<0.26` with a guard test that was verified to actually fire. Also added `tests/fixtures/tiny_ts/` so both MVP languages have exact-line-number coverage, and left `naive_chunker` in place — it is still the fallback for unsupported languages, and `line_windows` is reused for oversized-symbol sub-splitting. |

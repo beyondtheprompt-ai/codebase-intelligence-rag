@@ -47,21 +47,24 @@ def put(...)
 ```
 
 **The model read the chunk correctly. The chunk was a lie.** No prompt engineering fixes
-that. Cutting on function and class boundaries does — which is what Phase 2 exists for, and
-why the architecture is shaped the way it is.
+that. Cutting on function and class boundaries does — which is what Phase 2 built, and why
+the architecture is shaped the way it is. Re-cut with the parser, `head()` is its own chunk
+and `post()` is its own chunk; a regression test now keeps them apart.
 
 ---
 
 ## Status
 
-**Phases 0 and 1 complete — 18 of 67 steps (27%). MVP is 8 of 12** (spec §36).
+**Phases 0–2 complete — 25 of 67 steps (37%). MVP is 10 of 12** (spec §36).
 
-The full pipeline works end to end today: clone → filter → chunk → embed → index → retrieve →
-answer with citations, behind an HTTP API and a web UI. What is still naive is the chunking,
-which Phase 2 replaces with tree-sitter parsing. Finishing Phase 3 completes the MVP.
+The full pipeline works end to end today: clone → filter → **parse** → chunk → embed → index →
+retrieve → answer with citations, behind an HTTP API and a web UI. Chunks are now real
+functions, classes and methods rather than line windows. What remains for the MVP is lexical
+search and hybrid retrieval — Phase 3.
 
-Verified on [`psf/requests`](https://github.com/psf/requests): **63 files → 521 chunks in
-120s**, answers citing real files with valid line ranges. **231 tests, ~3s.**
+Verified on [`psf/requests`](https://github.com/psf/requests): **63 files → 991 semantic
+chunks**, 89% of them carrying a real symbol or documentation section, with answers citing
+real files and valid line ranges. **317 tests, ~3s.**
 
 See [ROADMAP.md](ROADMAP.md) for the step-by-step plan, current position, and known gaps.
 
@@ -105,7 +108,8 @@ QUERY       question → intent analysis → hybrid retrieval (dense + sparse)
 Two ideas carry most of the weight:
 
 - **Parse, don't split.** Functions, classes and methods are the unit of retrieval — never a
-  fixed number of lines.
+  fixed number of lines. A chunk's text is the file's own lines, verbatim, so a citation can
+  always be checked against the source.
 - **The LLM is not the search engine.** Retrieval and the graph find the evidence; the model
   only explains what it was handed, and any citation it invents is discarded before display.
 
@@ -115,7 +119,7 @@ Two ideas carry most of the weight:
 |---|---|
 | Backend | Python 3.12 · FastAPI · SQLAlchemy |
 | Frontend | Next.js 15 · React 19 · TypeScript · Tailwind 4 |
-| Parsing | tree-sitter |
+| Parsing | tree-sitter — Python, TypeScript, JavaScript |
 | Vector DB | Qdrant — embedded (no server) through Phase 4 |
 | Embeddings | `BAAI/bge-base-en-v1.5`, 768-dim, local, CPU |
 | LLM | Ollama · `qwen2.5-coder:7b`, local, GPU |
@@ -132,8 +136,8 @@ backend/app/
   api/          HTTP endpoints          ingestion/  clone, filter, chunk, orchestrate
   embeddings/   EmbeddingProvider       retrieval/  VectorStore + search
   generation/   LLMProvider, prompts    chunking/   CodeChunk contract
-  parsing/      tree-sitter (Phase 2)   graph/      code graph (Phase 5)
-backend/tests/  231 tests + a deterministic fixture repository
+  parsing/      tree-sitter parser      graph/      code graph (Phase 5)
+backend/tests/  317 tests + deterministic Python and TypeScript fixtures
 frontend/       Next.js client
 ```
 

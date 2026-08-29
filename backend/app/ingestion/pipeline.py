@@ -23,7 +23,8 @@ from pathlib import Path
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from app.chunking.naive_chunker import CodeChunk, chunk_file
+from app.chunking.code_chunker import chunk_file
+from app.chunking.naive_chunker import CodeChunk
 from app.config import get_settings
 from app.database.connection import SessionLocal
 from app.database.models import Chunk, IngestionJob, IngestionStatus, Repository

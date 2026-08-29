@@ -99,7 +99,7 @@ def read_source(path: Path) -> str | None:
         return None
 
 
-def _windows(
+def line_windows(
     line_total: int,
     lines: list[str],
     max_lines: int,
@@ -107,6 +107,9 @@ def _windows(
     overlap: int,
 ) -> Iterator[tuple[int, int]]:
     """Yield half-open [start, end) line index ranges covering the file.
+
+    Public because Phase 2 reuses it: a symbol too large for the embedding model
+    is sub-split with exactly this windowing (CLAUDE.md review rule 4).
 
     A window closes on whichever limit hits first, lines or characters, so a file
     of very long lines still produces chunks the embedding model can accept.
@@ -161,7 +164,7 @@ def chunk_text(
     max_chars = settings.max_chunk_tokens * CHARS_PER_TOKEN
 
     chunks: list[CodeChunk] = []
-    for start, end in _windows(len(lines), lines, window, max_chars, overlap):
+    for start, end in line_windows(len(lines), lines, window, max_chars, overlap):
         content = "\n".join(lines[start:end])
         if not content.strip():
             continue  # windows of pure whitespace are not evidence
