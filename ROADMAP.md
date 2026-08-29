@@ -6,11 +6,11 @@ Step-by-step build plan, Phase 0 → Phase 10. Each step is roughly one commit. 
 - **Rules and contracts** → [CLAUDE.md](CLAUDE.md)
 - **Full detail on any subsystem** → [codebase_intelligence_rag_project_spec.md](codebase_intelligence_rag_project_spec.md)
 
-**Current position: Phase 0 COMPLETE · Phase 1 IN PROGRESS (4 of 11 steps).**
+**Current position: Phase 0 COMPLETE · Phase 1 IN PROGRESS (5 of 11 steps).**
 
-▶ **Resume at step 1.5** (`EmbeddingProvider` + `SentenceTransformerEmbedder`). Steps 1.1–1.4
-are done and verified — repository input and chunking are complete. What remains is the
-embed → index → retrieve → answer half of the pipeline, then the thin UI and tests.
+▶ **Resume at step 1.6** (`VectorStore` + `QdrantVectorStore`). Steps 1.1–1.5 are done and
+verified: a repository can be cloned, filtered, chunked, and embedded. What remains is
+storage and search, the orchestrator and API, the LLM, the thin UI, and tests.
 
 ---
 
@@ -64,7 +64,7 @@ Apply to every step, in every phase:
 - [x] **1.2** [`ingestion/file_filter.py`](backend/app/ingestion/file_filter.py) — directory pruning (spec §6), root `.gitignore` via `pathspec`, generated-manifest list (lockfiles carry allowed extensions, so the allowlist alone misses them), extension allowlist, NUL-byte binary sniff, size cap, symlinks skipped (they can point outside the repo), and a `max_files` cap that sets `truncated` rather than silently capping. Granular skip counters via `DiscoveryResult`. **Measured: walks this project in 0.01s, pruning ~12,900 `.venv` files with zero leakage.**
 - [x] **1.3** [`ingestion/language_detector.py`](backend/app/ingestion/language_detector.py) — extension→language map (spec §6 set), byte-weighted percentages using largest-remainder so they sum to exactly 100, docs/config languages excluded from the code breakdown. **⚠️ No unit tests yet — step 1.11.**
 - [x] **1.4** [`chunking/naive_chunker.py`](backend/app/chunking/naive_chunker.py) — **deliberately temporary, replaced in Phase 2.** Defines the lasting `CodeChunk` contract (CLAUDE.md payload shape, 1-indexed inclusive lines, deterministic uuid5 ids that double as Qdrant point ids). Windows close on a line *or* character budget, so long-line files stay inside the embedder's token limit; forward progress is guaranteed even if overlap ≥ window. **Verified: every chunk round-trips exactly against its source line range, full coverage, no gaps.**
-- [ ] **1.5** `EmbeddingProvider` interface + `SentenceTransformerEmbedder`
+- [x] **1.5** [`embeddings/base.py`](backend/app/embeddings/base.py) (`EmbeddingProvider` ABC) + [`sentence_transformer.py`](backend/app/embeddings/sentence_transformer.py) — lazy thread-safe single load with an explicit `warm()`, normalized vectors (cosine becomes a dot product), and a loud `DimensionMismatchError` if the model's width disagrees with config. **Documents and queries are separate methods**: BGE is asymmetric and wants an instruction prefix on the query only — collapsing them into one `embed()` is a silent accuracy loss. **Measured: ~42s first load, 1.7s for 8 chunks on CPU.**
 - [ ] **1.6** `VectorStore` interface + `QdrantVectorStore` (embedded, `QdrantClient(path=...)`). **Single collection with a `repository_id` payload filter applied on every query** — this makes the isolation rule structural rather than a thing you remember.
 - [ ] **1.7** Ingestion orchestrator + `POST /repositories`, `POST /{id}/ingest` (FastAPI `BackgroundTasks`), `GET /{id}/ingestion-status` with progress %
 - [ ] **1.8** `LLMProvider` interface + `OllamaProvider`

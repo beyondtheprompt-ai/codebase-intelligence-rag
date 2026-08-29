@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     # trust_remote_code executes model-author code from the Hugging Face hub.
     # Off by default; opt in per-model only when you have read that code.
     embedding_trust_remote_code: bool = False
+    # BGE retrieval models expect an instruction prefix on the QUERY side only;
+    # passages are embedded bare. Set to "" when swapping to a model that does not
+    # want one, otherwise retrieval quality quietly degrades.
+    embedding_query_prefix: str = "Represent this sentence for searching relevant passages: "
 
     # ---- LLM ---------------------------------------------------------------
     ollama_host: str = "http://localhost:11434"
