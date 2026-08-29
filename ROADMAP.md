@@ -1,0 +1,206 @@
+# ROADMAP — Codebase Intelligence RAG
+
+Step-by-step build plan, Phase 0 → Phase 10. Each step is roughly one commit. Each phase ends with a **Definition of Done (DoD)** that is a **hard gate**: do not start phase N+1 until phase N's DoD passes.
+
+- **What to build** → this file
+- **Rules and contracts** → [CLAUDE.md](CLAUDE.md)
+- **Full detail on any subsystem** → [codebase_intelligence_rag_project_spec.md](codebase_intelligence_rag_project_spec.md)
+
+**Current position: Phase 0 COMPLETE · Phase 1 IN PROGRESS (4 of 11 steps).**
+
+▶ **Resume at step 1.5** (`EmbeddingProvider` + `SentenceTransformerEmbedder`). Steps 1.1–1.4
+are done and verified — repository input and chunking are complete. What remains is the
+embed → index → retrieve → answer half of the pipeline, then the thin UI and tests.
+
+---
+
+## Cross-cutting conventions
+
+Apply to every step, in every phase:
+
+1. **One commit per step.** Commit messages reference the step number (`phase-1.6: QdrantVectorStore`).
+2. **The DoD is a gate**, not a suggestion. Half-finished phases compound.
+3. **Every retrieval path filters by `repository_id`** — vector, lexical, and graph alike. No exceptions.
+4. **New provider implementations go behind the existing interfaces**, never inlined into callers. If you find yourself importing `qdrant_client` or `ollama` outside an adapter, stop.
+5. **The fixture repo is deterministic.** `backend/tests/fixtures/tiny_repo/` has asserted line numbers — never reformat it casually; a stray blank line breaks the parsing tests by design.
+6. **Wheels only.** This machine has no C compiler. If a dependency needs to build from source, find an alternative.
+7. **Docker is not required until Phase 5.** Nothing in Phases 0–4 may depend on it.
+
+**Test fixtures:**
+- Unit tests → `backend/tests/fixtures/tiny_repo/` (hand-built, ~6 files, known symbols/lines)
+- Integration + evaluation → [`psf/requests`](https://github.com/psf/requests) pinned at a fixed commit (small, well-known, pure Python). Pick a small TypeScript repo at Phase 2 for the TS parser.
+
+---
+
+## Phase 0 — Foundations
+
+*No RAG code yet. The goal is to prove the stack works on this machine before building on it.*
+
+- [x] **0.1** `git init`; write `.gitignore` (Python, Node, `data/`, `repos/`, `.env`, model caches)
+- [x] **0.2** Backend skeleton — venv, `requirements.txt`, FastAPI `app/main.py` with `/health`, `app/config.py` (pydantic-settings), full package tree from spec §28 with `__init__.py` files
+- [x] **0.3** `ollama pull qwen2.5-coder:7b`; verify a generation round-trip from Python
+- [x] **0.4** **Environment spike** → [`backend/scripts/spike_environment.py`](backend/scripts/spike_environment.py). Kept rather than thrown away: it doubles as an environment doctor. **All 7 checks pass.**
+- [x] **0.5** pytest setup + `backend/tests/fixtures/tiny_repo/` — 11 hand-built files with known symbols, a call graph, and a deliberately broken file
+- [x] **0.6** SQLAlchemy models on SQLite: `Repository`, `IngestionJob`, `Chunk`
+
+**DoD: MET.** `uvicorn` serves `/health` (HTTP 200) · `pytest` 37 passed · spike 7/7 green.
+
+### What the spike settled
+
+| Question | Answer |
+|---|---|
+| **Does embedded Qdrant support sparse vectors + RRF fusion + payload filters?** | **Yes** — verified end-to-end. **Phase 3.1's `rank_bm25` fallback is not needed.** |
+| Do the tree-sitter wheels work without a compiler? | Yes — Python and TypeScript grammars both parse; broken source sets `has_error` instead of crashing |
+| Does the planned embedding model work? | **No.** `jinaai/jina-embeddings-v2-base-code` ships remote code importing `find_pruneable_heads_and_indices`, removed in transformers 5.x. **Switched to `BAAI/bge-base-en-v1.5`** — same 768 dims, standard BERT, no remote code, 512-token limit matching `max_chunk_tokens`. Revisit with data in Phase 9. |
+| LLM latency? | **~37s cold** (4.7 GB into VRAM), fast once resident; Ollama evicts after ~5 min idle. Phase 1 should warm the model at startup so the first user question doesn't pay it. |
+
+---
+
+## Phase 1 — Basic RAG (MVP core)
+
+*End-to-end thin slice: a URL goes in, a cited answer comes out.*
+
+- [x] **1.1** [`ingestion/repository_loader.py`](backend/app/ingestion/repository_loader.py) — HTTPS-only public GitHub validation (rejects `git://`/`ssh://`/`file://`, embedded credentials, and `..` path components), `git clone --depth 1` with `shell=False` and `GIT_TERMINAL_PROMPT=0` (so a private repo fails fast instead of hanging on a credential prompt), deterministic `repository_id`, `resolve_within()` traversal guard, post-clone size limit, Windows-safe `rmtree`. **⚠️ No unit tests yet — they land in step 1.11.**
+- [x] **1.2** [`ingestion/file_filter.py`](backend/app/ingestion/file_filter.py) — directory pruning (spec §6), root `.gitignore` via `pathspec`, generated-manifest list (lockfiles carry allowed extensions, so the allowlist alone misses them), extension allowlist, NUL-byte binary sniff, size cap, symlinks skipped (they can point outside the repo), and a `max_files` cap that sets `truncated` rather than silently capping. Granular skip counters via `DiscoveryResult`. **Measured: walks this project in 0.01s, pruning ~12,900 `.venv` files with zero leakage.**
+- [x] **1.3** [`ingestion/language_detector.py`](backend/app/ingestion/language_detector.py) — extension→language map (spec §6 set), byte-weighted percentages using largest-remainder so they sum to exactly 100, docs/config languages excluded from the code breakdown. **⚠️ No unit tests yet — step 1.11.**
+- [x] **1.4** [`chunking/naive_chunker.py`](backend/app/chunking/naive_chunker.py) — **deliberately temporary, replaced in Phase 2.** Defines the lasting `CodeChunk` contract (CLAUDE.md payload shape, 1-indexed inclusive lines, deterministic uuid5 ids that double as Qdrant point ids). Windows close on a line *or* character budget, so long-line files stay inside the embedder's token limit; forward progress is guaranteed even if overlap ≥ window. **Verified: every chunk round-trips exactly against its source line range, full coverage, no gaps.**
+- [ ] **1.5** `EmbeddingProvider` interface + `SentenceTransformerEmbedder`
+- [ ] **1.6** `VectorStore` interface + `QdrantVectorStore` (embedded, `QdrantClient(path=...)`). **Single collection with a `repository_id` payload filter applied on every query** — this makes the isolation rule structural rather than a thing you remember.
+- [ ] **1.7** Ingestion orchestrator + `POST /repositories`, `POST /{id}/ingest` (FastAPI `BackgroundTasks`), `GET /{id}/ingestion-status` with progress %
+- [ ] **1.8** `LLMProvider` interface + `OllamaProvider`
+- [ ] **1.9** `generation/context_builder.py` + `prompt_builder.py` (the spec §20 evidence format) + `POST /{id}/chat`
+- [ ] **1.10** Thin Next.js UI — repo URL input, ingestion progress poll, chat box, citation list (not yet clickable)
+- [ ] **1.11** Tests — loader/filter/chunker units + one end-to-end ingest→ask
+
+**DoD:** paste a GitHub URL → watch progress reach 100% → ask *"what does this project do?"* → receive an answer carrying `file:line` citations.
+
+---
+
+## Phase 2 — Code-aware parsing
+
+*Replace text windows with real code units. This is what separates the project from a document-RAG demo.*
+
+- [ ] **2.1** Add `tree-sitter`, `tree-sitter-python`, `tree-sitter-typescript` (prebuilt wheels)
+- [ ] **2.2** `parsing/parser.py` interface + `tree_sitter_parser.py`; per-language `.scm` queries for functions, classes, methods, imports
+- [ ] **2.3** `parsing/symbol_extractor.py` → `Symbol` dataclass (name, qualified name, kind, line range, parent, docstring, decorators)
+- [ ] **2.4** `chunking/code_chunker.py` — semantic chunks per spec §9; parent context preserved; **oversized-symbol sub-splitting with overlap** (children inherit symbol metadata); file-level chunk for imports/module docstring; markdown section chunking
+- [ ] **2.5** Swap the naive chunker out; chunk metadata now carries `symbol`, `parent_symbol`, `chunk_type`
+- [ ] **2.6** Resilience — per-file try/except, log the failure, continue the run
+- [ ] **2.7** Tests asserting **exact** symbols and line numbers from `tiny_repo`, plus a deliberately-broken file that must not abort ingestion
+
+**DoD:** chunks are functions/classes/methods with accurate line numbers · a syntactically broken file logs an error and the run completes.
+
+---
+
+## Phase 3 — Hybrid retrieval
+
+*Code is full of exact identifiers. Semantic search alone will not find `authenticate_user`.*
+
+- [x] **3.1** ~~Confirm Qdrant sparse vectors + fusion in local mode~~ — **settled in step 0.4: supported.** No `rank_bm25` fallback needed. See `spike_environment.py` for the exact working query shape (prefetch × 2 + `FusionQuery(RRF)` + `query_filter`).
+- [ ] **3.2** Sparse encoder — FastEmbed `Bm25` or `rank_bm25`
+- [ ] **3.3** Re-index with named vectors: `dense` + `sparse`
+- [ ] **3.4** `retrieval/hybrid_search.py` — RRF or weighted fusion, configurable weights, dedup, always `repository_id`-filtered
+- [ ] **3.5** `POST /{id}/search` — lets you inspect retrieval quality without paying for generation
+- [ ] **3.6** Retrieval tests — an exact-identifier query must rank the defining chunk #1
+
+**DoD:** *"Where is `X` implemented?"* ranks the definition first · conceptual queries still return sensible results.
+
+---
+
+## Phase 4 — Reranking
+
+- [ ] **4.1** `RerankerProvider` interface + `CrossEncoderReranker` (`BAAI/bge-reranker-v2-m3`; drop to `bge-reranker-base` if VRAM is tight)
+- [ ] **4.2** Wire into the pipeline: 20–50 candidates → top 5–10
+- [ ] **4.3** Config flag to A/B rerank on/off + per-stage latency logging
+
+**DoD:** measurable precision gain on a fixed query set · latency recorded for the Phase 9 ablation.
+
+---
+
+## Phase 5 — Code graph
+
+*Docker Desktop gets installed here. Everything before this point ran without it.*
+
+- [ ] **5.1** `GraphStore` interface + `SqliteGraphStore` (nodes/edges tables, recursive CTEs)
+- [ ] **5.2** `graph/relationship_extractor.py` — CONTAINS / DEFINES / IMPORTS straight from the parse tree (high confidence)
+- [ ] **5.3** **Cross-file CALLS resolution** — import-aware heuristic, `confidence` value stored on every edge, algorithm documented in-file. **This is the hardest part of the project:** tree-sitter gives per-file syntax only and cannot tell you which `authenticate_user` a call refers to. Expect to iterate.
+- [ ] **5.4** TESTS edges via naming + import heuristics (`test_login` → `login`)
+- [ ] **5.5** `graph/graph_search.py` — callers (incoming CALLS), callees, neighbors, bounded traversal (`max_depth`, `max_nodes`)
+- [ ] **5.6** `GET /{id}/graph`, `GET /{id}/symbols/{symbol}`
+- [ ] **5.7** Install Docker Desktop → `docker-compose.yml` with Neo4j → `Neo4jGraphStore` behind the same interface. **Swapping graph stores with zero call-site changes is the proof the abstraction was real.**
+
+**DoD:** *"what calls X"* is answerable from the graph alone · every edge carries a confidence value.
+
+---
+
+## Phase 6 — Graph-enhanced RAG
+
+*Where the graph starts paying for itself.*
+
+- [ ] **6.1** `query_analyzer.py` — rule-based intent classification across the 10 intents (spec §15) + symbol/entity extraction
+- [ ] **6.2** Intent-driven expansion policy — `code_flow` → outgoing CALLS · `impact_analysis` → incoming CALLS + TESTS · `dependency_analysis` → IMPORTS/USES
+- [ ] **6.3** Graph expansion feeding the context builder — `max_depth=2`, `max_nodes=20`
+- [ ] **6.4** **Context budget enforcement** — token counting and an explicit truncation strategy
+- [ ] **6.5** Relationships section rendered into the prompt (spec §20 format)
+
+**DoD:** *"Trace the login flow"* yields a multi-hop answer citing functions that vector search alone would have missed.
+
+---
+
+## Phase 7 — Citations
+
+- [ ] **7.1** `citations/citation_service.py` — source ID → chunk mapping, merge overlapping ranges
+- [ ] **7.2** Prompt enforces `[Source N]` markers; parse them back out; **drop any ID the LLM invented**
+- [ ] **7.3** Response schema: file, start_line, end_line, symbol, commit_hash
+- [ ] **7.4** `GET /{id}/files`, `GET /{id}/files/{path}` — path-traversal-safe, for the code viewer
+- [ ] **7.5** Tests — every citation resolves to a real chunk with a valid line range
+
+**DoD:** no fabricated file paths survive · every citation resolves to real source.
+
+---
+
+## Phase 8 — Professional UI
+
+- [ ] **8.1** Three-pane layout (spec §24)
+- [ ] **8.2** Repository dashboard with stats (spec §25)
+- [ ] **8.3** File tree
+- [ ] **8.4** Code viewer — line numbers, syntax highlighting (Shiki), citation-range highlight, scroll-to
+- [ ] **8.5** Clickable citations wired to the viewer
+- [ ] **8.6** Ingestion progress UI
+- [ ] **8.7** Architecture graph (React Flow) over `GET /{id}/graph`
+
+**DoD:** clicking `auth/login.py:15-32` scrolls to and highlights exactly those lines.
+
+---
+
+## Phase 9 — Evaluation
+
+*Do not judge the system by whether the UI works.*
+
+- [ ] **9.1** Benchmark set — 20–30 questions pinned to one repo **at a fixed commit**, with expected files and symbols
+- [ ] **9.2** Retrieval harness — Recall@K, Precision@K, MRR, NDCG
+- [ ] **9.3** Generation metrics — citation correctness/completeness (automated); faithfulness via local LLM-as-judge; answer correctness by rubric
+- [ ] **9.4** System metrics — per-stage latency, token usage
+- [ ] **9.5** **Ablation table: vector-only → +hybrid → +rerank → +graph.** This is the headline result for a report or portfolio — it turns "I built a RAG system" into "here is what each component was worth."
+
+**DoD:** `python -m eval.run` prints the ablation table.
+
+---
+
+## Phase 10 — Hardening (post-MVP)
+
+- [ ] **10.1** Full `docker-compose.yml`; migrate SQLite → Postgres, `SqliteGraphStore` → `Neo4jGraphStore`
+- [ ] **10.2** Redis + RQ workers **inside Docker** (they rely on `fork` and won't run natively on Windows)
+- [ ] **10.3** Incremental indexing via git diff (spec §33)
+- [ ] **10.4** Error-handling matrix (spec §34)
+- [ ] **10.5** README + architecture docs
+
+---
+
+## Progress log
+
+Append a line per completed phase — date, what shipped, anything that surprised you.
+
+| Date | Phase | Notes |
+|---|---|---|
+| 2026-08-27 | **0 — Foundations** | 37 tests green, spike 7/7. Two surprises: the jina code-embedding model is incompatible with transformers 5.x (swapped to `bge-base-en-v1.5`), and Ollama's cold start costs ~37s. Good news: embedded Qdrant does full hybrid search, so Phase 3 loses its main risk. |
