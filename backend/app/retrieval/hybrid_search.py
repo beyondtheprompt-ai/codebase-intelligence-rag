@@ -25,13 +25,15 @@ difference:
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+import time
+from collections.abc import MutableMapping, Sequence
 
 from app.config import get_settings
 from app.embeddings.base import EmbeddingProvider
 from app.embeddings.sentence_transformer import get_embedding_provider
 from app.retrieval.base import SearchResult, VectorStore
 from app.retrieval.qdrant_store import get_vector_store
+from app.retrieval.reranker import PassthroughReranker, RerankerProvider, get_reranker
 from app.retrieval.sparse_encoder import encode_query, tokenize
 
 logger = logging.getLogger(__name__)
@@ -126,7 +128,12 @@ def _promote_definitions(
     if not matched or len(matched) == len(results):
         return results
 
-    bonus = max(result.score for result in results)
+    # The bonus has to be the score *span*, not the maximum. Cross-encoder
+    # scores are logits and are routinely negative, and a negative maximum would
+    # turn this promotion into a demotion. Span + epsilon guarantees any match
+    # outranks any non-match whatever the sign or scale of the scores.
+    scores = [result.score for result in results]
+    bonus = (max(scores) - min(scores)) + 1e-9
     promoted = [
         SearchResult(
             chunk_id=result.chunk_id,
@@ -149,70 +156,95 @@ def search(
     strategy: str | None = None,
     embedder: EmbeddingProvider | None = None,
     store: VectorStore | None = None,
+    reranker: RerankerProvider | None = None,
+    timings: MutableMapping[str, float] | None = None,
 ) -> list[SearchResult]:
     """Retrieve evidence for one query within one repository, best first.
 
     `repository_id` is keyword-only and required at every layer beneath this, so
     a cross-repository leak cannot happen by forgetting an argument.
+
+    The stages run widest-first: retrieve `candidate_k` candidates cheaply,
+    rerank them by reading each against the question, apply the exact-symbol
+    promotion, and only then cut to what the caller asked for. Truncating earlier
+    would throw away candidates before the stage that can recognise them.
+
+    Pass `timings` to collect per-stage milliseconds - Phase 9's ablation needs
+    the cost of each stage, not just its benefit.
     """
     if not query.strip():
         return []
 
+    started = time.perf_counter()
     embedder = embedder or get_embedding_provider()
     store = store or get_vector_store()
+    reranker = reranker or get_reranker()
 
-    # How many results the caller wants, and how deep each branch searches to
-    # find them. These are deliberately different numbers: fusing only as many
-    # candidates as the caller asked for throws away the evidence that fusion
-    # exists to weigh. Asking for the top 3 still fuses `candidate_k` per branch,
-    # and Phase 4's reranker will consume the same wide candidate set.
+    # How many results the caller wants, and how deep the search goes to find
+    # them. These are deliberately different numbers: fusing - and reranking -
+    # only as many candidates as the caller asked for throws away the evidence
+    # those stages exist to weigh. Asking for the top 3 still considers
+    # `candidate_k` per branch.
     wanted = limit or settings.candidate_k
     depth = max(wanted, settings.candidate_k)
 
+    mark = time.perf_counter()
     dense_vector = embedder.embed_query(query)
+    # No sparse vector means either hybrid is off, or the question held no
+    # indexable terms at all (punctuation, a single letter). Dense alone answers.
     sparse_vector = encode_query(query) if settings.hybrid_enabled else None
-
-    if not sparse_vector:
-        # Either hybrid is off, or the question held no indexable terms at all
-        # (punctuation, or a single letter). Dense alone still answers it.
-        return _promote_definitions(
-            store.hybrid_search(
-                repository_id=repository_id,
-                query_vector=dense_vector,
-                limit=depth,
-                language=language,
-                chunk_type=chunk_type,
-            ),
-            query,
-        )[:wanted]
+    encode_ms = (time.perf_counter() - mark) * 1000
 
     chosen = strategy or settings.fusion_strategy
-    if chosen not in STRATEGIES:
+    if sparse_vector and chosen not in STRATEGIES:
         logger.warning("Unknown fusion strategy %r; falling back to %s", chosen, STRATEGY_RRF)
         chosen = STRATEGY_RRF
 
-    if chosen == STRATEGY_RRF:
-        return _promote_definitions(
-            store.hybrid_search(
-                repository_id=repository_id,
-                query_vector=dense_vector,
-                sparse_vector=sparse_vector,
-                limit=depth,
-                language=language,
-                chunk_type=chunk_type,
-            ),
-            query,
-        )[:wanted]
-
-    # Weighted: each branch is asked separately so its scores can be normalised
-    # on their own scale before being combined.
     common = {
         "repository_id": repository_id,
         "limit": depth,
         "language": language,
         "chunk_type": chunk_type,
     }
-    dense_hits = store.hybrid_search(query_vector=dense_vector, **common)
-    sparse_hits = store.hybrid_search(sparse_vector=sparse_vector, **common)
-    fused = _fuse_weighted(dense_hits, sparse_hits, depth)
-    return _promote_definitions(fused, query)[:wanted]
+
+    mark = time.perf_counter()
+    if not sparse_vector:
+        candidates = store.hybrid_search(query_vector=dense_vector, **common)
+    elif chosen == STRATEGY_RRF:
+        candidates = store.hybrid_search(
+            query_vector=dense_vector, sparse_vector=sparse_vector, **common
+        )
+    else:
+        # Weighted: each branch is asked separately so its scores can be
+        # normalised on their own scale before being combined.
+        candidates = _fuse_weighted(
+            store.hybrid_search(query_vector=dense_vector, **common),
+            store.hybrid_search(sparse_vector=sparse_vector, **common),
+            depth,
+        )
+    retrieve_ms = (time.perf_counter() - mark) * 1000
+
+    mark = time.perf_counter()
+    reranked = reranker.rerank(query, candidates)
+    rerank_ms = (time.perf_counter() - mark) * 1000
+
+    results = _promote_definitions(reranked, query)[:wanted]
+
+    total_ms = (time.perf_counter() - started) * 1000
+    measured = {
+        "encode_ms": encode_ms,
+        "retrieve_ms": retrieve_ms,
+        "rerank_ms": rerank_ms,
+        "total_ms": total_ms,
+        "candidates": float(len(candidates)),
+        "returned": float(len(results)),
+    }
+    if timings is not None:
+        timings.update(measured)
+    logger.info(
+        "search[%s%s] %d->%d in %.0fms (encode %.0f, retrieve %.0f, rerank %.0f)",
+        chosen if sparse_vector else "dense",
+        f"+{reranker.model_name}" if not isinstance(reranker, PassthroughReranker) else "",
+        len(candidates), len(results), total_ms, encode_ms, retrieve_ms, rerank_ms,
+    )
+    return results

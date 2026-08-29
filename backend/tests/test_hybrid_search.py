@@ -11,58 +11,14 @@ The Phase 3 DoD lives in `test_exact_identifier_query_ranks_its_definition_first
 
 import pytest
 
-from app.chunking.code_chunker import chunk_file
 from app.config import get_settings
-from app.ingestion.file_filter import discover_files
 from app.retrieval import hybrid_search
 from app.retrieval.hybrid_search import search
-from app.retrieval.qdrant_store import QdrantVectorStore
-from app.retrieval.sparse_encoder import encode_document, encode_query
+from app.retrieval.sparse_encoder import encode_query
+from tests.conftest import OTHER_REPO as OTHER
+from tests.conftest import SEARCH_REPO as REPO
 
-REPO = "repo_main"
-OTHER = "repo_other"
 settings = get_settings()
-
-
-def _index(store, embedder, root, repository_id):
-    chunks = [
-        chunk
-        for found in discover_files(root).files
-        for chunk in chunk_file(
-            root / found.path,
-            found.path,
-            repository_id=repository_id,
-            language=found.language,
-        )
-    ]
-    texts = [f"{c.file_path}\n\n{c.content}" for c in chunks]
-    store.upsert_chunks(
-        chunks,
-        embedder.embed_documents(texts),
-        [
-            encode_document(text, symbol=chunk.symbol)
-            for chunk, text in zip(chunks, texts, strict=True)
-        ],
-    )
-    return chunks
-
-
-@pytest.fixture(scope="module")
-def indexed(tmp_path_factory):
-    """tiny_repo indexed for real, plus a second repository to leak into."""
-    from tests.conftest import TINY_REPO, TINY_TS, FakeEmbedder
-
-    embedder = FakeEmbedder()
-    store = QdrantVectorStore(
-        path=tmp_path_factory.mktemp("qdrant"), collection_name="hybrid_test"
-    )
-    store.ensure_collection(
-        dimension=embedder.dimension, embedding_model=embedder.model_name
-    )
-    _index(store, embedder, TINY_REPO, REPO)
-    _index(store, embedder, TINY_TS, OTHER)
-    yield store, embedder
-    store.close()
 
 
 def find(store, embedder, query, **kwargs):

@@ -257,11 +257,46 @@ cd frontend && npm run dev                                                  # :3
 
 ## Phase 4 — Reranking
 
-- [ ] **4.1** `RerankerProvider` interface + `CrossEncoderReranker` (`BAAI/bge-reranker-v2-m3`; drop to `bge-reranker-base` if VRAM is tight)
-- [ ] **4.2** Wire into the pipeline: 20–50 candidates → top 5–10
-- [ ] **4.3** Config flag to A/B rerank on/off + per-stage latency logging
+- [x] **4.1** `RerankerProvider` + `CrossEncoderReranker` + `PassthroughReranker`. **Model changed to `bge-reranker-base`** — see the latency note below; the original pin is unaffordable.
+- [x] **4.2** Wired into `hybrid_search.search()`: retrieve `candidate_k` → rerank → promote exact symbols → truncate to `top_k`. Truncation happens **last**, so no stage cuts a candidate before the next one can rescue it.
+- [x] **4.3** `reranker_enabled` flag + `scripts/rerank_benchmark.py` (A/B on a fixed query set) + per-stage timings via the `timings` argument on `search()`
 
-**DoD:** measurable precision gain on a fixed query set · latency recorded for the Phase 9 ablation.
+**DoD:** measurable precision gain on a fixed query set · latency recorded for the Phase 9 ablation. — **investigated 2026-08-29; the gain was not there. Shipped disabled.**
+
+> **The measurement.** 15 hand-verified questions over `psf/requests`
+> (`scripts/rerank_benchmark.py`); every expected symbol was confirmed to exist at
+> the indexed commit before being written down.
+>
+> | config | Hit@1 | Recall@8 | MRR | median latency |
+> |---|---|---|---|---|
+> | reranking off (hybrid only) | 6/15 | **14/15** | 0.532 | **79ms** |
+> | `bge-reranker-base` @256 | 6/15 | 12/15 | 0.519 | 5,127ms |
+> | `bge-reranker-base` @512 | 6/15 | 13/15 | **0.558** | 7,097ms |
+>
+> **Hit@1 never moves. Recall@8 drops.** MRR's +0.025 at 512 is roughly two
+> candidates gaining one rank — within noise at n=15. The cost is the only
+> unambiguous number: **~90×**. So the stage ships built, tested and switchable,
+> with `reranker_enabled = False`.
+>
+> Read the negative result narrowly. It measured reranking of candidates that
+> hybrid retrieval had **already ranked well** — Recall@8 was 14/15 before the
+> reranker touched anything, so there was very little left to win.
+
+> **Latency is why the model changed.** Measured over 40 real chunks on this CPU
+> (the GPU is reserved for Ollama, so reranking is CPU-bound):
+> `bge-reranker-v2-m3` **22.4s** at 512 tokens / 13.7s at 256;
+> `bge-reranker-base` 5.9s / 3.7s. CLAUDE.md anticipated this fallback for VRAM
+> pressure; the real constraint turned out to be CPU time, same conclusion.
+> Truncating to 256 tokens to buy speed measurably *hurt* ranking (MRR 0.519 vs
+> 0.558) — a reminder that the cheap knob is not free.
+
+> **Two things this leaves for later phases.**
+> **(a)** Nothing in the test suite loads the real cross-encoder — by design, an
+> autouse fixture prevents it, or a stray flag would pull 2 GB into a test run.
+> The wiring is covered by a `FakeReranker`; the *model-loading* path is exercised
+> only by `scripts/rerank_benchmark.py`. Run it before trusting this stage again.
+> **(b)** `get_reranker()` is `lru_cache`d, so `RERANKER_ENABLED` is read once per
+> process and needs a restart to take effect.
 
 ---
 
@@ -288,6 +323,7 @@ cd frontend && npm run dev                                                  # :3
 - [ ] **6.1** `query_analyzer.py` — rule-based intent classification across the 10 intents (spec §15) + symbol/entity extraction
 - [ ] **6.2** Intent-driven expansion policy — `code_flow` → outgoing CALLS · `impact_analysis` → incoming CALLS + TESTS · `dependency_analysis` → IMPORTS/USES
 - [ ] **6.3** Graph expansion feeding the context builder — `max_depth=2`, `max_nodes=20`
+  - **Re-evaluate the reranker here.** Phase 4 shipped it disabled because it added nothing to candidates hybrid retrieval had already ranked well. Graph-expanded nodes are the opposite case: they are reached by walking edges, so they arrive with **no retrieval score at all** and there is nothing to sort them against the retrieved set. A cross-encoder scores each candidate against the question directly, which is exactly the missing tool. Different input, different job — measure it rather than inheriting Phase 4's verdict. The flag, the provider and the benchmark are already there.
 - [ ] **6.4** **Context budget enforcement** — token counting and an explicit truncation strategy
 - [ ] **6.5** Relationships section rendered into the prompt (spec §20 format)
 

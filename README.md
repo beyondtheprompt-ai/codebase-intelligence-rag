@@ -55,7 +55,7 @@ and `post()` is its own chunk; a regression test now keeps them apart.
 
 ## Status
 
-**Phases 0–3 complete — 30 of 67 steps (45%). ✅ The MVP is done** (spec §36, all 12 items).
+**Phases 0–4 complete — 33 of 67 steps (49%). ✅ The MVP is done** (spec §36, all 12 items).
 
 The whole pipeline runs end to end: clone → filter → parse → chunk → embed → index → hybrid
 retrieve → answer with citations, behind an HTTP API and a web UI. Chunks are real functions,
@@ -65,7 +65,7 @@ tokenizer. Phases 4–10 are quality, evidence and hardening on a system that al
 Verified on [`psf/requests`](https://github.com/psf/requests): **63 files → 991 semantic
 chunks**, 89% carrying a real symbol or documentation section. Asked where `HTTPAdapter`,
 `resolve_redirects`, `cookiejar_from_dict` or `prepare_request` are implemented, it returns
-each definition at rank 1. **377 tests, ~3s.**
+each definition at rank 1. **396 tests, ~3s.**
 
 See [ROADMAP.md](ROADMAP.md) for the step-by-step plan, current position, and known gaps.
 
@@ -141,7 +141,7 @@ backend/app/
   embeddings/   EmbeddingProvider       retrieval/  VectorStore + search
   generation/   LLMProvider, prompts    chunking/   semantic code chunks
   parsing/      tree-sitter parser      graph/      code graph (Phase 5)
-backend/tests/  377 tests + deterministic Python and TypeScript fixtures
+backend/tests/  396 tests + deterministic Python and TypeScript fixtures
 frontend/       Next.js client
 ```
 

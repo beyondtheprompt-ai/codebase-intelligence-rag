@@ -23,10 +23,16 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.chunking.code_chunker import chunk_file
 from app.database import models  # noqa: F401  (registers models on Base)
 from app.database.connection import Base
 from app.embeddings.base import EmbeddingProvider
 from app.generation.base import LLMProvider
+from app.ingestion.file_filter import discover_files
+from app.retrieval.base import SearchResult
+from app.retrieval.qdrant_store import QdrantVectorStore
+from app.retrieval.reranker import RerankerProvider
+from app.retrieval.sparse_encoder import encode_document
 
 #: The deterministic fixture repository. Tests assert against its exact contents,
 #: so it must never be reformatted casually.
@@ -104,6 +110,39 @@ class FakeEmbedder(EmbeddingProvider):
         return self._vector(text)
 
 
+class FakeReranker(RerankerProvider):
+    """Reorders by a scripted preference, and records what it was asked.
+
+    Deliberately not a real model: the cross-encoder is ~2 GB and several
+    seconds per load. Its scores are negative on purpose, because a real
+    cross-encoder returns logits and anything downstream that assumes positive
+    scores must fail here rather than in production.
+    """
+
+    def __init__(self, prefer: str | None = None) -> None:
+        self.prefer = prefer
+        self.calls: list[tuple[str, int]] = []
+
+    @property
+    def model_name(self) -> str:
+        return "fake/test-reranker"
+
+    def rerank(self, query, results, *, top_k=None):
+        self.calls.append((query, len(results)))
+        ranked = sorted(
+            results,
+            key=lambda result: (
+                0 if self.prefer and self.prefer in (result.symbol or "") else 1,
+                result.chunk_id,
+            ),
+        )
+        rescored = [
+            SearchResult(chunk_id=r.chunk_id, score=-1.0 - n, payload=r.payload)
+            for n, r in enumerate(ranked)
+        ]
+        return rescored[:top_k] if top_k else rescored
+
+
 class FakeLLM(LLMProvider):
     """Returns a scripted answer and records what it was asked."""
 
@@ -145,3 +184,70 @@ def vector_store(tmp_path, fake_embedder):
         yield store
     finally:
         store.close()
+
+@pytest.fixture(autouse=True)
+def _never_load_the_real_reranker(monkeypatch):
+    """Reranking is off unless a test opts in by passing its own reranker.
+
+    Without this a single forgotten flag downloads a ~2 GB model in the middle
+    of a test run.
+    """
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "reranker_enabled", False)
+
+
+@pytest.fixture
+def fake_reranker() -> FakeReranker:
+    return FakeReranker()
+
+
+#: Repository ids used by the retrieval tests. Two of them, so every search can
+#: prove it did not cross the boundary (CLAUDE.md rule 2).
+SEARCH_REPO = "repo_main"
+OTHER_REPO = "repo_other"
+
+
+def _index(store, embedder, root, repository_id):
+    chunks = [
+        chunk
+        for found in discover_files(root).files
+        for chunk in chunk_file(
+            root / found.path,
+            found.path,
+            repository_id=repository_id,
+            language=found.language,
+        )
+    ]
+    texts = [f"{c.file_path}\n\n{c.content}" for c in chunks]
+    store.upsert_chunks(
+        chunks,
+        embedder.embed_documents(texts),
+        [
+            encode_document(text, symbol=chunk.symbol)
+            for chunk, text in zip(chunks, texts, strict=True)
+        ],
+    )
+    return chunks
+
+
+@pytest.fixture(scope="module")
+def indexed(tmp_path_factory):
+    """tiny_repo indexed for real, plus a second repository to leak into.
+
+    Module-scoped and shared by every retrieval test: building it costs a real
+    Qdrant collection over both fixture repositories.
+    """
+    embedder = FakeEmbedder()
+    store = QdrantVectorStore(
+        path=tmp_path_factory.mktemp("qdrant"), collection_name="hybrid_test"
+    )
+    store.ensure_collection(
+        dimension=embedder.dimension, embedding_model=embedder.model_name
+    )
+    _index(store, embedder, TINY_REPO, SEARCH_REPO)
+    _index(store, embedder, TINY_TS, OTHER_REPO)
+    yield store, embedder
+    store.close()
+
+

@@ -16,6 +16,7 @@ from app.config import get_settings
 from app.database.connection import init_db
 from app.embeddings.sentence_transformer import get_embedding_provider
 from app.generation.ollama_provider import get_llm_provider
+from app.retrieval.reranker import get_reranker
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -33,7 +34,8 @@ def _warm_models() -> None:
 
     Sequential, not parallel: loading a 4.7 GB LLM and an embedding model at the
     same moment competes for memory for no benefit. The embedder goes first
-    because ingestion needs it before any question can be asked.
+    because ingestion needs it before any question can be asked, and the reranker
+    last because it is only needed once a question is actually asked.
     """
     try:
         get_embedding_provider().warm()
@@ -46,6 +48,14 @@ def _warm_models() -> None:
         logger.info("LLM ready")
     except Exception:  # noqa: BLE001
         logger.exception("LLM failed to warm; will retry on first use")
+
+    try:
+        # A no-op when reranking is off: get_reranker() hands back the
+        # passthrough, whose warm() does nothing and loads no model.
+        get_reranker().warm()
+        logger.info("Reranker ready")
+    except Exception:  # noqa: BLE001
+        logger.exception("Reranker failed to warm; will retry on first use")
 
 
 @asynccontextmanager

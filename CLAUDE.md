@@ -16,28 +16,40 @@ This is **not** a generic document-RAG chatbot. The core design principle: **cod
 
 ## Current status
 
-**▶ You are here: Phases 0–3 COMPLETE (30 of 67 steps, 45%). ✅ The MVP is done. Phase 4 is next.**
+**▶ You are here: Phases 0–4 COMPLETE (33 of 67 steps, 49%). ✅ The MVP is done. Phase 5 is next.**
 
-- **Next action: step 4.1 in [ROADMAP.md](ROADMAP.md)** — the cross-encoder reranker.
-  Retrieval already fetches `candidate_k` (40) candidates and truncates after fusion,
-  which is exactly the shape the reranker plugs into.
+- **Next action: step 5.1 in [ROADMAP.md](ROADMAP.md)** — the code graph. Phase 5 is
+  where **Docker Desktop gets installed** (Neo4j at 5.7); everything before it ran Docker-free.
+- **⚠ Phase 4 shipped its reranker DISABLED, on evidence.** Measured over 15
+  hand-verified questions on `psf/requests`: Hit@1 never moved (6/15 in every
+  config), Recall@8 *dropped*, and MRR's +0.025 was within noise at n=15 — while
+  latency went from **79ms to 7.1s (~90×)**. The full table is under the Phase 4
+  DoD. The stage is built, tested and switchable; it is the "+rerank" arm of
+  Phase 9's ablation, already measured.
+  **Read that result narrowly:** it tested candidates hybrid retrieval had already
+  ranked well (Recall@8 14/15 before reranking). **Step 6.3 must re-measure it** —
+  graph-expanded nodes arrive with no retrieval score at all, which is the case a
+  cross-encoder is actually good for.
+- **`bge-reranker-v2-m3` is not usable here** — 22.4s/query on CPU. Config pins
+  `bge-reranker-base` @ 512. The GPU is reserved for Ollama, so reranking is CPU-bound.
 - **`tree-sitter` is pinned `>=0.25,<0.26`.** 0.26.0 crashes the interpreter outright
   on real files — see the boxed warning under the Phase 2 DoD before touching that pin.
-- Housekeeping **H8–H10 remain** (no frontend tests, no CI, unpinned requirements). None block Phase 4.
+- Housekeeping **H8–H10 are closed** (frontend vitest tests, `requirements.lock`,
+  pre-commit hook standing in for CI).
 - Build phases **in order**. Each phase's DoD is a hard gate — do not start phase N+1 until phase N's DoD passes.
 - **Phases 0–4 run Docker-free** (embedded Qdrant + SQLite). Docker Desktop is installed at Phase 5, when Neo4j is genuinely needed.
 
 **✅ The MVP is 12 of 12 (spec §36), as of 2026-08-29.** Repo URL input, cloning,
 filtering, Python + TypeScript parsing, semantic chunks, embeddings, Qdrant, lexical
 search, hybrid retrieval, LLM answering, file+line citations, chat UI — all shipped.
-Phases 4–10 are quality, evidence and hardening on top of a system that already works
+Phases 5–10 are quality, evidence and hardening on top of a system that already works
 end to end.
 
 **Commands:**
 
 ```bash
 # backend/ — API on :8000
-.venv\Scripts\python.exe -m pytest tests                    # 377 passing, ~3s
+.venv\Scripts\python.exe -m pytest tests                    # 396 passing, ~3s
 .venv\Scripts\python.exe -m ruff check app tests scripts     # must stay clean
 .venv\Scripts\python.exe -m uvicorn app.main:app --reload
 .venv\Scripts\python.exe scripts\spike_environment.py        # environment doctor, 7 checks
@@ -112,7 +124,7 @@ QUERY:      question → query analyzer (intent) → hybrid retrieval (dense + s
 | Lexical / BM25 role | **Qdrant sparse vectors** + our own code-aware BM25 tokenizer (`retrieval/sparse_encoder.py`) | no separate BM25 index. **IDF is computed by Qdrant** via `Modifier.IDF`, so no corpus statistics are stored anywhere |
 | Embeddings | **Local sentence-transformers** — `BAAI/bge-base-en-v1.5` (768-dim, 512-token limit) | via `EmbeddingProvider`. See the note below on why not a code-specific model |
 | LLM | **Local Ollama** — `qwen2.5-coder:7b`, fall back to `:3b` if slow | via `LLMProvider`. ~37s cold start — warm it at app startup |
-| Reranker (Phase 4) | Local cross-encoder — `BAAI/bge-reranker-v2-m3`, fall back to `bge-reranker-base` if VRAM is tight | via `RerankerProvider` |
+| Reranker (Phase 4) | **`BAAI/bge-reranker-base` @ 512 — built but DISABLED by default** | via `RerankerProvider`. `v2-m3` costs **22.4s**/query on CPU (GPU is Ollama's), so the model changed; then the benchmark showed no Hit@1 gain for ~90× latency, so the stage is off. Re-measure at step 6.3 |
 | Graph store | **SQLite edge tables + recursive CTEs** at Phase 5 → **Neo4j** (Docker) at 5.7 | via `GraphStore` — swapping with zero call-site changes proves the abstraction |
 | Relational DB | **SQLite** for Phases 0–9 → PostgreSQL at Phase 10 | SQLAlchemy, so it's a connection-string change |
 | Background jobs | FastAPI `BackgroundTasks` → Redis + RQ (in Docker) at Phase 10 | Celery/RQ rely on `fork` — they don't run natively on Windows |
@@ -166,8 +178,8 @@ frontend/
 | 1 — Basic RAG | clone → filter → naive chunks → embeddings → Qdrant → LLM Q&A + thin UI | **done** (231 tests; verified on `psf/requests`) |
 | 2 — Code-aware parsing | tree-sitter; functions/classes/methods/imports become the chunks | **done** (317 tests; 991 semantic chunks on `psf/requests`) |
 | 3 — Hybrid retrieval | dense + sparse fusion | **done** (377 tests; definition ranks #1 on `psf/requests`) |
-| 4 — Reranking | cross-encoder reranks 20–50 candidates → top 5–10 | **▶ current** |
-| 5 — Code graph | CALLS/IMPORTS/DEFINES/USES/TESTS edges; SQLite → Neo4j | not started |
+| 4 — Reranking | cross-encoder reranks 20–50 candidates → top 5–10 | **done** — built, benchmarked, **shipped disabled**: no measurable gain for ~90× latency |
+| 5 — Code graph | CALLS/IMPORTS/DEFINES/USES/TESTS edges; SQLite → Neo4j | **▶ current** |
 | 6 — Graph-enhanced RAG | query intent + graph expansion feed the context builder | not started |
 | 7 — Citations | file/line/symbol/commit; hallucinated source IDs dropped | not started |
 | 8 — Professional UI | dashboard, file tree, code viewer, architecture graph | not started |
@@ -263,8 +275,8 @@ Ingestion runs as a background job: `POST .../ingest` returns a job ID; the fron
 
 | Parameter | Default |
 |---|---|
-| Candidate set before reranking | 20–50 |
-| After reranking | top 5–10 |
+| Candidate set fetched and fused | 20–50 (`candidate_k` = 40) |
+| Returned to the LLM | top 5–10 (`top_k` = 8) — delivered by **fusion + exact-symbol promotion**, not by reranking, which ships disabled (Phase 4 DoD) |
 | Fusion strategy | `rrf` (default, rank-based, inside Qdrant) or `weighted` |
 | Fusion weights (dense vs. sparse) | `0.6` / `0.4`, used by `weighted` only — RRF ignores weights by construction |
 | Exact-symbol promotion | on (`exact_symbol_priority`) — a chunk that *defines* a typed name outranks one that mentions it |

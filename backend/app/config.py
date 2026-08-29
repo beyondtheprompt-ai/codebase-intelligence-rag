@@ -80,9 +80,38 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = 300
 
     # ---- Reranker (Phase 4) ------------------------------------------------
-    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    #: OFF by default, on measured evidence rather than on principle.
+    #: scripts/rerank_benchmark.py over 15 hand-verified questions on
+    #: psf/requests:
+    #:
+    #:     config                      Hit@1   Recall@8   MRR     latency
+    #:     off (hybrid only)            6/15     14/15    0.532      79ms
+    #:     bge-reranker-base @256       6/15     12/15    0.519    5,127ms
+    #:     bge-reranker-base @512       6/15     13/15    0.558    7,097ms
+    #:
+    #: Hit@1 never moves, Recall@8 drops, and MRR's +0.025 at 512 is within
+    #: noise at n=15 - while the cost is unambiguous at ~90x. Note this measured
+    #: reranking of candidates hybrid retrieval had ALREADY ranked well, where
+    #: there was little left to win. Phase 6.3 feeds it graph-expanded nodes that
+    #: carry no retrieval score at all; that is a different job and deserves its
+    #: own measurement before this flag is judged for good.
+    reranker_enabled: bool = False
+    #: NOT bge-reranker-v2-m3, which CLAUDE.md originally pinned. Measured over
+    #: 40 real chunks: v2-m3 takes 22.4s at 512 tokens and 13.7s at 256;
+    #: bge-reranker-base takes 5.9s and 3.7s. The GPU is reserved for Ollama, so
+    #: reranking is CPU-bound and v2-m3 is unaffordable per query. CLAUDE.md
+    #: anticipated this fallback - for VRAM rather than latency, but the
+    #: conclusion is the same.
+    reranker_model: str = "BAAI/bge-reranker-base"
     reranker_device: str = "cpu"
-    reranker_enabled: bool = False  # flipped on in Phase 4
+    reranker_batch_size: int = 16
+    #: Tokens per (query, chunk) pair. 512, not the 256 that was tried for
+    #: speed: truncating chunks mid-body measurably hurt ranking (MRR 0.519 vs
+    #: 0.558). If the stage is off by default, its default should be the good one.
+    reranker_max_length: int = 512
+    # Two caveats when enabling this. get_reranker() is lru_cache'd, so the flag
+    # is read once per process and cannot be flipped at runtime. And the first
+    # call downloads ~1.1 GB - warm it at startup rather than inside a request.
 
     # ---- Retrieval ---------------------------------------------------------
     candidate_k: int = 40  # candidates fetched before reranking (spec: 20-50)
