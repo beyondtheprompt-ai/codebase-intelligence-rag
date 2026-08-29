@@ -16,10 +16,19 @@ This is **not** a generic document-RAG chatbot. The core design principle: **cod
 
 ## Current status
 
-**▶ You are here: Phases 0–4 COMPLETE (33 of 67 steps, 49%). ✅ The MVP is done. Phase 5 is next.**
+**▶ You are here: Phases 0–4 COMPLETE (33 of 67 steps, 49%). ✅ The MVP is done.
+Phase 5 is IN PROGRESS.**
 
-- **Next action: step 5.1 in [ROADMAP.md](ROADMAP.md)** — the code graph. Phase 5 is
-  where **Docker Desktop gets installed** (Neo4j at 5.7); everything before it ran Docker-free.
+- **Next action: `backend/app/graph/base.py`** — the `GraphStore` ABC. Read the
+  boxed "Resume here" note at the end of Phase 5 in [ROADMAP.md](ROADMAP.md) first;
+  it records a gap in step 5.3 that is invisible in the step as written (the
+  tree-sitter queries capture **no call expressions**, so CALLS resolution is two
+  jobs, not one).
+- **Phase 5 so far:** step 5.0 added and done — ingestion no longer discards the
+  `ParseResult` it already computes. `GraphNode`/`GraphEdge` tables exist; nothing
+  reads or writes them yet. 396 tests green, lint clean.
+- Phase 5 is where **Docker Desktop gets installed** (Neo4j at 5.7); everything
+  before it ran Docker-free, and `docker` is confirmed absent today.
 - **⚠ Phase 4 shipped its reranker DISABLED, on evidence.** Measured over 15
   hand-verified questions on `psf/requests`: Hit@1 never moved (6/15 in every
   config), Recall@8 *dropped*, and MRR's +0.025 was within noise at n=15 — while

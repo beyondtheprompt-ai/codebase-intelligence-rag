@@ -304,7 +304,13 @@ cd frontend && npm run dev                                                  # :3
 
 *Docker Desktop gets installed here. Everything before this point ran without it.*
 
+**▶ IN PROGRESS.** 5.0 done, 5.1 half done — see the resume note at the end of this phase.
+
+- [x] **5.0** *(added during Phase 5 — not in the original plan)* **Surface the parse result.** Ingestion was parsing every file and discarding the `ParseResult`, which is exactly the symbols and imports the graph needs; a second pass would have doubled the parse cost of every ingest. `chunk_and_parse()` and `chunk_file_and_parse()` in `chunking/code_chunker.py` now return `(chunks, ParseResult | None)`. `chunk_text`/`chunk_file` keep their old signatures, so nothing else changed. A file with no symbols still returns its parse — it can carry imports, which are IMPORTS edges.
 - [ ] **5.1** `GraphStore` interface + `SqliteGraphStore` (nodes/edges tables, recursive CTEs)
+  - [x] `GraphNode` / `GraphEdge` tables in `database/models.py`. Deterministic node ids (repository + path + qualified symbol) so re-ingesting rewrites rather than duplicates, the same property chunk ids have. **`confidence` is a required column** — cross-file CALLS are heuristics, and adding that field later would mean a migration plus a full re-ingest.
+  - [ ] `graph/base.py` — the ABC. Mirror `retrieval/base.py`: `repository_id` keyword-only and required on every read, so a cross-repository leak cannot be written by accident.
+  - [ ] `graph/sqlite_store.py` — recursive CTEs, bounded by `graph_max_depth` / `graph_max_nodes` (both already in `config.py`).
 - [ ] **5.2** `graph/relationship_extractor.py` — CONTAINS / DEFINES / IMPORTS straight from the parse tree (high confidence)
 - [ ] **5.3** **Cross-file CALLS resolution** — import-aware heuristic, `confidence` value stored on every edge, algorithm documented in-file. **This is the hardest part of the project:** tree-sitter gives per-file syntax only and cannot tell you which `authenticate_user` a call refers to. Expect to iterate.
 - [ ] **5.4** TESTS edges via naming + import heuristics (`test_login` → `login`)
@@ -313,6 +319,23 @@ cd frontend && npm run dev                                                  # :3
 - [ ] **5.7** Install Docker Desktop → `docker-compose.yml` with Neo4j → `Neo4jGraphStore` behind the same interface. **Swapping graph stores with zero call-site changes is the proof the abstraction was real.**
 
 **DoD:** *"what calls X"* is answerable from the graph alone · every edge carries a confidence value.
+
+> **Resume here.** Next action: `graph/base.py`, the `GraphStore` ABC. The tables
+> exist; nothing reads or writes them yet.
+>
+> **The one thing to know before starting 5.3.** The `.scm` queries capture
+> imports, classes, functions and methods — **no call expressions at all**. So
+> CALLS resolution is two jobs, not one: first add call capture to
+> `queries/python.scm` and `queries/typescript.scm` and surface it on
+> `ParseResult` (`tree_sitter_parser.py`), then resolve those call sites
+> import-aware. Budget for the first half; it is invisible in the step as written.
+>
+> **What is already available and should not be rebuilt:** `Symbol.parent` gives
+> CONTAINS for free, `ImportRef.module` gives IMPORTS, and
+> `symbol_extractor.is_test_path()` plus the `test` chunk type feed the TESTS
+> edges. `tiny_repo`'s call graph is already asserted by
+> `test_fixtures.py::test_cross_file_call_edges_are_present`, so the fixture is
+> ready to test against: `login` → `authenticate_user` → `verify_password`.
 
 ---
 

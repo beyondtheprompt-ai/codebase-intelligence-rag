@@ -37,7 +37,7 @@ from app.chunking.naive_chunker import (
 )
 from app.config import get_settings
 from app.ingestion.language_detector import NON_CODE_LANGUAGES
-from app.parsing.parser import get_parser
+from app.parsing.parser import ParseResult, get_parser
 from app.parsing.symbol_extractor import HEADER_ONLY_KINDS, Symbol, first_child_line
 
 logger = logging.getLogger(__name__)
@@ -257,11 +257,40 @@ def chunk_text(
     commit_hash: str | None = None,
 ) -> list[CodeChunk]:
     """Chunk one file's source. Never raises for malformed input."""
+    chunks, _ = chunk_and_parse(
+        text,
+        repository_id=repository_id,
+        file_path=file_path,
+        language=language,
+        commit_hash=commit_hash,
+    )
+    return chunks
+
+
+def chunk_and_parse(
+    text: str,
+    *,
+    repository_id: str,
+    file_path: str,
+    language: str,
+    commit_hash: str | None = None,
+) -> tuple[list[CodeChunk], ParseResult | None]:
+    """Chunk one file *and* hand back the parse it was chunked from.
+
+    Roadmap 5.0. Chunking already parses every file; the `ParseResult` it
+    produces holds exactly the symbols and imports the code graph needs. Throwing
+    it away and re-parsing in a second pass would double the parse cost of every
+    ingest for no new information.
+
+    `None` means no parse happened - Markdown, a configuration file, a language
+    with no grammar, or a parser failure. Those files simply contribute no graph
+    nodes; they still produce chunks.
+    """
     lines = text.splitlines()
     if not lines:
-        return []
+        return [], None
 
-    spans = _spans_for(text, lines, file_path=file_path, language=language)
+    spans, parsed = _spans_for(text, lines, file_path=file_path, language=language)
     chunks = [
         chunk
         for span in spans
@@ -275,24 +304,26 @@ def chunk_text(
         )
     ]
     chunks.sort(key=lambda c: (c.start_line, c.end_line))
-    return chunks
+    return chunks, parsed
 
 
-def _spans_for(text: str, lines: list[str], *, file_path: str, language: str) -> list[_Span]:
+def _spans_for(
+    text: str, lines: list[str], *, file_path: str, language: str
+) -> tuple[list[_Span], ParseResult | None]:
     if language == "Markdown":
-        return _markdown_spans(lines)
+        return _markdown_spans(lines), None
     if language in CONFIG_LANGUAGES:
-        return _whole_file_span(lines, CHUNK_TYPE_CONFIG)
+        return _whole_file_span(lines, CHUNK_TYPE_CONFIG), None
 
     parser = get_parser()
     if not parser.supports(language):
-        return _whole_file_span(lines, CHUNK_TYPE_FILE)
+        return _whole_file_span(lines, CHUNK_TYPE_FILE), None
 
     try:
         result = parser.parse(text, file_path=file_path, language=language)
     except Exception:  # noqa: BLE001 - roadmap 2.6: log the failure, keep the run
         logger.exception("Parsing failed for %s; falling back to line windows", file_path)
-        return _whole_file_span(lines, CHUNK_TYPE_FILE)
+        return _whole_file_span(lines, CHUNK_TYPE_FILE), None
 
     if result.had_errors:
         # Not fatal. tree-sitter recovers, so a file with a syntax error still
@@ -304,11 +335,13 @@ def _spans_for(text: str, lines: list[str], *, file_path: str, language: str) ->
         )
 
     if not result.symbols:
-        return _whole_file_span(lines, CHUNK_TYPE_FILE)
+        # Still return the parse: a file with no definitions can still carry
+        # imports, which are IMPORTS edges.
+        return _whole_file_span(lines, CHUNK_TYPE_FILE), result
 
     spans = _symbol_spans(list(result.symbols))
     covered = {line for span in spans for line in range(span.start, span.end + 1)}
-    return spans + _residual_spans(covered, lines)
+    return spans + _residual_spans(covered, lines), result
 
 
 def chunk_file(
@@ -320,10 +353,29 @@ def chunk_file(
     commit_hash: str | None = None,
 ) -> list[CodeChunk]:
     """Chunk one file on disk. Returns [] when it cannot be read."""
+    chunks, _ = chunk_file_and_parse(
+        absolute_path,
+        relative_path,
+        repository_id=repository_id,
+        language=language,
+        commit_hash=commit_hash,
+    )
+    return chunks
+
+
+def chunk_file_and_parse(
+    absolute_path: Path,
+    relative_path: Path | str,
+    *,
+    repository_id: str,
+    language: str,
+    commit_hash: str | None = None,
+) -> tuple[list[CodeChunk], ParseResult | None]:
+    """`chunk_file`, keeping the parse for the graph stage. See `chunk_and_parse`."""
     text = read_source(absolute_path)
     if text is None:
-        return []
-    return chunk_text(
+        return [], None
+    return chunk_and_parse(
         text,
         repository_id=repository_id,
         file_path=Path(relative_path).as_posix(),

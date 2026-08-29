@@ -5,7 +5,7 @@ from __future__ import annotations
 import enum
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.connection import Base
@@ -134,4 +134,78 @@ class Chunk(Base):
     __table_args__ = (
         Index("ix_chunks_repo_file", "repository_id", "file_path"),
         Index("ix_chunks_repo_symbol", "repository_id", "symbol"),
+    )
+
+
+class GraphNode(Base):
+    """One addressable thing in a repository: a file, class, function or method.
+
+    Roadmap 5.1. `id` is deterministic - repository, path and qualified symbol -
+    so re-ingesting an unchanged repository rewrites the same rows instead of
+    accumulating duplicates, the same property chunk ids have.
+    """
+
+    __tablename__ = "graph_nodes"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    repository_id: Mapped[str] = mapped_column(
+        ForeignKey("repositories.id", ondelete="CASCADE"), index=True
+    )
+
+    #: File, Class, Function, Method, Module, Test - see graph/base.py.
+    node_type: Mapped[str] = mapped_column(String(32))
+    #: Qualified where one exists (`UserRepository.get_user`), else the file path.
+    name: Mapped[str] = mapped_column(String(512))
+    file_path: Mapped[str] = mapped_column(String(1024))
+    start_line: Mapped[int | None] = mapped_column(Integer, default=None)
+    end_line: Mapped[int | None] = mapped_column(Integer, default=None)
+    language: Mapped[str | None] = mapped_column(String(64), default=None)
+
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+    repository: Mapped[Repository] = relationship()
+
+    __table_args__ = (
+        # Symbol lookup is the hot path: "what calls X" starts by finding X.
+        Index("ix_graph_nodes_repo_name", "repository_id", "name"),
+        Index("ix_graph_nodes_repo_file", "repository_id", "file_path"),
+    )
+
+
+class GraphEdge(Base):
+    """A directed relationship between two nodes.
+
+    Roadmap 5.1. **`confidence` is not optional and never defaulted away.**
+    Cross-file CALLS edges are import-aware heuristics, not compiler-resolved
+    facts (CLAUDE.md review rule 1) - tree-sitter parses one file's syntax and
+    cannot know which `save()` a call refers to. Storing the confidence with the
+    edge is what lets the UI show direct and inferred relationships differently,
+    and what stops a guess being presented as evidence.
+    """
+
+    __tablename__ = "graph_edges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    repository_id: Mapped[str] = mapped_column(
+        ForeignKey("repositories.id", ondelete="CASCADE"), index=True
+    )
+
+    source_id: Mapped[str] = mapped_column(
+        ForeignKey("graph_nodes.id", ondelete="CASCADE"), index=True
+    )
+    target_id: Mapped[str] = mapped_column(
+        ForeignKey("graph_nodes.id", ondelete="CASCADE"), index=True
+    )
+    #: CONTAINS, DEFINES, IMPORTS, CALLS, TESTS - see graph/base.py.
+    edge_type: Mapped[str] = mapped_column(String(32))
+    confidence: Mapped[float] = mapped_column(Float)
+    #: How the edge was derived, so a low confidence can be explained.
+    resolution: Mapped[str | None] = mapped_column(String(64), default=None)
+
+    created_at: Mapped[datetime] = mapped_column(default=_utcnow)
+
+    __table_args__ = (
+        # Traversal goes both ways: callees from a node, and callers into it.
+        Index("ix_graph_edges_out", "repository_id", "source_id", "edge_type"),
+        Index("ix_graph_edges_in", "repository_id", "target_id", "edge_type"),
     )
