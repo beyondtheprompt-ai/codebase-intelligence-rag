@@ -183,8 +183,9 @@ class TreeSitterParser(CodeParser):
         symbols = [s.with_kind(classify(s.kind, s.name, file_path)) for s in symbols]
 
         imports = tuple(
-            self._build_import(node, source_bytes)
-            for node in captures.get(_IMPORT_CAPTURE, [])
+            ref
+            for node in sorted(captures.get(_IMPORT_CAPTURE, []), key=lambda n: n.start_byte)
+            for ref in self._build_imports(node, source_bytes)
         )
 
         return ParseResult(
@@ -217,18 +218,34 @@ class TreeSitterParser(CodeParser):
             decorators=_decorators_of(outer, src),
         )
 
-    def _build_import(self, node: Node, src: bytes) -> ImportRef:
-        module = None
-        for field_name in ("module_name", "name", "source"):
-            target = node.child_by_field_name(field_name)
-            if target is not None:
-                module = _text(target, src).strip("\"'")
-                break
-        return ImportRef(
-            text=_text(node, src),
-            start_line=node.start_point.row + 1,
-            end_line=node.end_point.row + 1,
-            module=module,
+    def _build_imports(self, node: Node, src: bytes) -> tuple[ImportRef, ...]:
+        modules: list[str] = []
+        if node.type == "import_statement":
+            # Python permits multiple modules on one line. TypeScript's
+            # identically named node has a `source` field, not `name` fields.
+            for target in node.children_by_field_name("name"):
+                if target.type == "aliased_import":
+                    target = target.child_by_field_name("name")
+                if target is not None and not target.has_error:
+                    modules.append(_text(target, src))
+
+        if not modules:
+            if node.type == "future_import_statement":
+                modules.append("__future__")
+            else:
+                for field_name in ("module_name", "source"):
+                    target = node.child_by_field_name(field_name)
+                    if target is not None and not target.has_error:
+                        modules.append(_text(target, src).strip("\"'"))
+                        break
+        return tuple(
+            ImportRef(
+                text=_text(node, src),
+                start_line=node.start_point.row + 1,
+                end_line=node.end_point.row + 1,
+                module=module,
+            )
+            for module in (modules or [None])
         )
 
 
