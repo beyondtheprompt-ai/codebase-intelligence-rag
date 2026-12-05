@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Answer } from "@/components/Answer";
-import { CitationList } from "@/components/Citation";
 import { RepositoryPanel } from "@/components/RepositoryPanel";
 import { ApiError, api } from "@/lib/api";
-import type { Exchange, IngestionJob, Repository } from "@/lib/types";
+import type { ChatResponse, Citation, Exchange, IngestionJob, Repository } from "@/lib/types";
 import { TERMINAL_STATUSES } from "@/lib/types";
 
 const POLL_INTERVAL_MS = 1200;
@@ -14,6 +13,91 @@ const POLL_INTERVAL_MS = 1200;
 function describe(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return error instanceof Error ? error.message : String(error);
+}
+
+const SAMPLE_COMMIT = "043b72f1d4eedc723e6012fa0f4dca2c1f225451";
+const SAMPLE_REPO = "https://github.com/chaitanya24111-alt/codebase-intelligence-rag";
+const SAMPLE_QUESTION = "How does Concordance link an answer back to the code?";
+const SAMPLE: ChatResponse = {
+  answer: "The chat endpoint builds a structured set of code evidence before it asks the model to answer. That evidence keeps source IDs attached to the retrieved chunks. [Source 1]\n\nAfter generation, it looks up the source IDs mentioned in the answer and drops IDs that do not exist. The returned citations carry the **file path, line range, and commit** so you can inspect the exact revision. [Source 2]",
+  citations: [
+    { file: "backend/app/api/chat.py", start_line: 70, end_line: 81, symbol: null, commit_hash: SAMPLE_COMMIT },
+    { file: "backend/app/generation/prompt_builder.py", start_line: 79, end_line: 92, symbol: "resolve_citations", commit_hash: SAMPLE_COMMIT },
+  ],
+  repository_id: "example",
+  model: "",
+  sources_considered: 0,
+  context_truncated: false,
+};
+
+const PROMPTS = ["Where do answers get their citations?", "How is a repository indexed?", "What happens when there isn’t enough evidence?"];
+
+function sourceHref(repo: string, source: Citation): string | null {
+  const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(repo);
+  const parts = source.file.split("/");
+  if (!match || [match[1], match[2], ...parts].some((part) => !part || part === "." || part === "..") ||
+      !source.commit_hash || !/^[a-f0-9]{40}$/i.test(source.commit_hash) ||
+      !Number.isSafeInteger(source.start_line) || !Number.isSafeInteger(source.end_line) ||
+      source.start_line < 1 || source.end_line < source.start_line) return null;
+  const path = parts.map(encodeURIComponent).join("/");
+  return `https://github.com/${match[1]}/${match[2]}/blob/${source.commit_hash}/${path}#L${source.start_line}-L${source.end_line}`;
+}
+
+function Mark() {
+  return <svg viewBox="0 0 24 24" width="23" height="23" fill="none" aria-hidden="true"><path d="m7 5-5 7 5 7m10-14 5 7-5 7M14 4l-4 16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+}
+
+function EvidenceTrace() {
+  return <svg className="evidence-trace" viewBox="0 0 460 180" aria-hidden="true">
+    <path className="trace-guide" d="M4 36h450M4 90h450M4 144h450M92 14v152m94-152v152m94-152v152m94-152v152" />
+    <path className="trace-wire" d="M88 90h64c31 0 26-50 60-50h84m-142 50h142m-144 0c31 0 26 50 60 50h84" />
+    <rect className="trace-node trace-core" x="15" y="73" width="73" height="34" rx="7" />
+    <text x="51" y="94" textAnchor="middle">Answer</text>
+    <rect className="trace-node" x="296" y="25" width="131" height="30" rx="5" />
+    <rect className="trace-node" x="296" y="75" width="131" height="30" rx="5" />
+    <rect className="trace-node" x="296" y="125" width="131" height="30" rx="5" />
+    <circle cx="310" cy="40" r="3"/><circle cx="310" cy="90" r="3"/><circle cx="310" cy="140" r="3"/>
+    <text x="322" y="44">File path</text><text x="322" y="94">Line range</text><text x="322" y="144">Commit</text>
+  </svg>;
+}
+
+function Result({ question, response, repo, sample = false }: {
+  question: string; response: ChatResponse; repo: string; sample?: boolean;
+}) {
+  return <article className="result-dossier">
+    <header className="result-heading">
+      <span className={sample ? "workspace-tag" : "workspace-tag workspace-tag-live"}>{sample ? "Worked example" : "Repository answer"}</span>
+      <h2>{question}</h2>
+    </header>
+    <div className="result-columns">
+      <div className="result-prose">
+        <Answer answer={response.answer} citationCount={response.citations.length} />
+        {response.context_truncated && <p className="result-notice">Some lower-ranked context was omitted before the answer was generated.</p>}
+        <p className="result-foot">{sample ? "Illustrative answer, with real source links at a fixed revision." : <>{response.sources_considered} chunks reviewed <span aria-hidden> / </span> {response.model}</>}</p>
+      </div>
+      <aside className="source-rail" aria-label={sample ? "Example source evidence" : "Answer source evidence"}>
+        <div className="source-title"><h3>Source evidence</h3><span>{response.citations.length} {response.citations.length === 1 ? "reference" : "references"}</span></div>
+        {response.citations.length ? <ol className="source-list">
+          {response.citations.map((source, index) => {
+            const href = sourceHref(repo, source);
+            const card = <>
+              <span className="source-number">{String(index + 1).padStart(2, "0")}</span>
+              <span className="source-file">
+                <strong>{source.file.split("/").at(-1)}</strong>
+                <span>{source.file}</span>
+                <small>Lines {source.start_line}–{source.end_line}{source.commit_hash ? ` · ${source.commit_hash.slice(0, 7)}` : ""}</small>
+              </span>
+              {href && <span className="source-arrow" aria-hidden>↗</span>}
+            </>;
+            return <li key={`${index}-${source.file}-${source.start_line}`}>{href ?
+              <a className="source-entry" href={href} target="_blank" rel="noopener noreferrer">{card}</a> :
+              <div className="source-entry">{card}</div>}</li>;
+          })}
+        </ol> : <p className="source-empty">No source references were returned.</p>}
+        <p className="source-caption">Links open the cited line range on GitHub when the exact commit is known.</p>
+      </aside>
+    </div>
+  </article>;
 }
 
 export default function Page() {
@@ -24,10 +108,12 @@ export default function Page() {
   const [indexing, setIndexing] = useState(false);
 
   const [question, setQuestion] = useState("");
-  const [exchanges, setExchanges] = useState<Exchange[]>([]);
+  const [exchanges, setExchanges] = useState<(Exchange & { repoUrl: string })[]>([]);
   const [asking, setAsking] = useState(false);
 
   const transcriptEnd = useRef<HTMLDivElement>(null);
+  const promptInput = useRef<HTMLInputElement>(null);
+  const hasExchanges = exchanges.length > 0;
 
   // Pick up a repository indexed in an earlier session so a reload does not
   // look like a fresh install.
@@ -75,8 +161,9 @@ export default function Page() {
   }, [job, repository]);
 
   useEffect(() => {
-    transcriptEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [exchanges]);
+    if (!hasExchanges) return;
+    transcriptEnd.current?.scrollIntoView({ behavior: "instant", block: "nearest" });
+  }, [exchanges, hasExchanges]);
 
   const startIndexing = useCallback(async () => {
     setPanelError(null);
@@ -84,6 +171,7 @@ export default function Page() {
     try {
       const registered = await api.registerRepository(url.trim());
       setRepository(registered);
+      setExchanges([]);
       setJob(await api.startIngestion(registered.id));
     } catch (error) {
       setPanelError(describe(error));
@@ -93,10 +181,10 @@ export default function Page() {
 
   const ask = useCallback(async () => {
     const text = question.trim();
-    if (!text || !repository) return;
+    if (!text || repository?.status !== "ready" || asking || indexing) return;
 
     const id = `${Date.now()}`;
-    setExchanges((current) => [...current, { id, question: text, response: null, error: null }]);
+    setExchanges((current) => [...current, { id, question: text, response: null, error: null, repoUrl: repository.url }]);
     setQuestion("");
     setAsking(true);
 
@@ -113,107 +201,58 @@ export default function Page() {
     } finally {
       setAsking(false);
     }
-  }, [question, repository]);
+  }, [question, repository, asking, indexing]);
 
   const ready = repository?.status === "ready";
 
   return (
-    <div className="mx-auto max-w-6xl px-6 pb-16">
-      <header className="flex items-baseline justify-between gap-4 border-b border-hairline py-5">
-        <h1 className="wordmark text-lg">Concordance</h1>
-        <p className="font-code text-[0.6875rem] text-graphite/45">
-          Evidence-backed answers about a codebase
-        </p>
+    <div className="concordance-shell">
+      <header className="workspace-header">
+        <div className="workspace-brand"><div className="workspace-mark"><Mark /></div><span>Concordance<small>Codebase intelligence</small></span></div>
+        <span className={ready ? "connection-pill connection-ready" : "connection-pill"}><span aria-hidden />{ready ? "Repository indexed" : indexing ? "Indexing repository" : "No index selected"}</span>
       </header>
+      <main>
+        <section className="workspace-hero" aria-labelledby="workspace-title">
+          <div>
+            <h1 id="workspace-title">Answers you<br className="hero-break" /> can trace.</h1>
+            <p>Ask your codebase a question. Go straight from the answer to the file, lines, and commit behind it.</p>
+          </div>
+          <EvidenceTrace />
+        </section>
 
-      <div className="grid gap-10 pt-8 lg:grid-cols-[19rem_minmax(0,1fr)] lg:gap-12">
-        <RepositoryPanel
-          url={url}
-          onUrlChange={setUrl}
-          onIndex={startIndexing}
-          busy={indexing}
-          repository={repository}
-          job={job}
-          error={panelError}
-        />
+        <div className="workspace-layout">
+          <div className="workspace-controls">
+            <RepositoryPanel url={url} onUrlChange={setUrl} onIndex={startIndexing} busy={indexing || asking} repository={repository} job={job} error={panelError} />
+            <section className="workspace-prompts" aria-label="Suggested questions">
+              <h2>Try asking</h2>
+              {PROMPTS.map((prompt) => <button key={prompt} type="button" disabled={!ready || asking || indexing} onClick={() => { setQuestion(prompt); promptInput.current?.focus(); }}><span>{prompt}</span><span aria-hidden>↗</span></button>)}
+              {!ready && <p>Index a public GitHub repository to try these.</p>}
+            </section>
+          </div>
 
-        <main className="min-w-0">
-          {exchanges.length === 0 ? (
-            <div className="border border-hairline bg-white/40 px-5 py-6">
-              <h2 className="label text-graphite/45">Getting started</h2>
-              <p className="prose-answer mt-2 text-graphite/70">
-                {ready
-                  ? "Ask anything about this repository. Every claim in an answer is linked to the exact file and lines it came from."
-                  : "Paste a public GitHub URL and index it. Once indexing finishes you can ask questions, and every answer will cite the source it came from."}
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-9">
-              {exchanges.map((exchange) => (
-                <article key={exchange.id}>
-                  <h2 className="border-l-2 border-graphite/25 pl-3 font-code text-sm text-graphite/70">
-                    {exchange.question}
-                  </h2>
-
-                  <div className="mt-4">
-                    {exchange.error ? (
-                      <p className="border-l-2 border-graphite/40 pl-3 font-code text-xs leading-relaxed text-graphite/75">
-                        {exchange.error}
-                      </p>
-                    ) : exchange.response ? (
-                      <>
-                        <Answer
-                          answer={exchange.response.answer}
-                          citationCount={exchange.response.citations.length}
-                        />
-                        <CitationList citations={exchange.response.citations} />
-                        <p className="mt-3 font-code text-[0.625rem] text-graphite/35">
-                          {exchange.response.sources_considered} sources considered ·{" "}
-                          {exchange.response.model}
-                          {exchange.response.context_truncated
-                            ? " · context truncated, some lower-ranked sources were omitted"
-                            : ""}
-                        </p>
-                      </>
-                    ) : (
-                      <p className="font-code text-xs text-graphite/45">
-                        Retrieving evidence and composing an answer…
-                      </p>
-                    )}
-                  </div>
-                </article>
-              ))}
+          <div className="workspace-results">
+            <form className="workspace-composer" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
+              <label htmlFor="question">Ask your repository</label>
+              <div>
+                <input ref={promptInput} id="question" type="text" value={question} onChange={(event) => setQuestion(event.target.value)} disabled={!ready || asking || indexing} placeholder={ready ? "e.g. Where are source citations resolved?" : "Index a repository to ask a question"} />
+                <button type="submit" disabled={!ready || asking || indexing || !question.trim()}>{asking ? "Asking…" : "Ask"} <span aria-hidden>↑</span></button>
+              </div>
+            </form>
+            <div className="workspace-stack">
+              {!hasExchanges && <Result question={SAMPLE_QUESTION} response={SAMPLE} repo={SAMPLE_REPO} sample />}
+              {exchanges.map((exchange) => exchange.response
+                ? <Result key={exchange.id} question={exchange.question} response={exchange.response} repo={exchange.repoUrl} />
+                : <article key={exchange.id} className="result-dossier result-pending">
+                    <h2>{exchange.question}</h2>
+                    {exchange.error
+                      ? <p role="alert">{exchange.error}</p>
+                      : <p role="status">Retrieving evidence and composing an answer…</p>}
+                  </article>)}
               <div ref={transcriptEnd} />
             </div>
-          )}
-
-          <form
-            className="mt-8 flex gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void ask();
-            }}
-          >
-            <input
-              type="text"
-              value={question}
-              onChange={(event) => setQuestion(event.target.value)}
-              disabled={!ready || asking}
-              placeholder={
-                ready ? "How does authentication work?" : "Index a repository first"
-              }
-              className="min-w-0 flex-1 border border-hairline bg-white/70 px-3 py-2.5 font-code text-sm outline-none placeholder:text-graphite/30 focus:border-graphite/50 disabled:cursor-not-allowed disabled:bg-transparent"
-            />
-            <button
-              type="submit"
-              disabled={!ready || asking || !question.trim()}
-              className="border border-graphite bg-graphite px-6 py-2.5 font-display text-[0.6875rem] font-bold tracking-[0.14em] text-porcelain uppercase transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              {asking ? "Asking" : "Ask"}
-            </button>
-          </form>
-        </main>
-      </div>
+          </div>
+        </div>
+      </main>
     </div>
   );
 }
