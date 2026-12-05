@@ -47,6 +47,10 @@ function Mark() {
   return <svg viewBox="0 0 24 24" width="23" height="23" fill="none" aria-hidden="true"><path d="m7 5-5 7 5 7m10-14 5 7-5 7M14 4l-4 16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 }
 
+function OutArrow() {
+  return <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 12l8-8m-6 0h6v6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+}
+
 function EvidenceTrace() {
   return <svg className="evidence-trace" viewBox="0 0 460 180" aria-hidden="true">
     <path className="trace-guide" d="M4 36h450M4 90h450M4 144h450M92 14v152m94-152v152m94-152v152m94-152v152" />
@@ -87,7 +91,7 @@ function Result({ question, response, repo, sample = false }: {
                 <span>{source.file}</span>
                 <small>Lines {source.start_line}–{source.end_line}{source.commit_hash ? ` · ${source.commit_hash.slice(0, 7)}` : ""}</small>
               </span>
-              {href && <span className="source-arrow" aria-hidden>↗</span>}
+              {href && <span className="source-arrow"><OutArrow /></span>}
             </>;
             return <li key={`${index}-${source.file}-${source.start_line}`}>{href ?
               <a className="source-entry" href={href} target="_blank" rel="noopener noreferrer">{card}</a> :
@@ -225,7 +229,7 @@ export default function Page() {
             <RepositoryPanel url={url} onUrlChange={setUrl} onIndex={startIndexing} busy={indexing || asking} repository={repository} job={job} error={panelError} />
             <section className="workspace-prompts" aria-label="Suggested questions">
               <h2>Try asking</h2>
-              {PROMPTS.map((prompt) => <button key={prompt} type="button" disabled={!ready || asking || indexing} onClick={() => { setQuestion(prompt); promptInput.current?.focus(); }}><span>{prompt}</span><span aria-hidden>↗</span></button>)}
+              {PROMPTS.map((prompt) => <button key={prompt} type="button" disabled={!ready || asking || indexing} onClick={() => { setQuestion(prompt); promptInput.current?.focus(); }}><span>{prompt}</span><OutArrow /></button>)}
               {!ready && <p>Index a public GitHub repository to try these.</p>}
             </section>
           </div>
@@ -234,7 +238,7 @@ export default function Page() {
             <form className="workspace-composer" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
               <label htmlFor="question">Ask your repository</label>
               <div>
-                <input ref={promptInput} id="question" type="text" value={question} onChange={(event) => setQuestion(event.target.value)} disabled={!ready || asking || indexing} placeholder={ready ? "e.g. Where are source citations resolved?" : "Index a repository to ask a question"} />
+                <input ref={promptInput} id="question" type="text" value={question} onChange={(event) => setQuestion(event.target.value)} disabled={!ready || asking || indexing} placeholder={ready ? "e.g. Where are source citations resolved?" : "Index a repo to start"} />
                 <button type="submit" disabled={!ready || asking || indexing || !question.trim()}>{asking ? "Asking…" : "Ask"} <span aria-hidden>↑</span></button>
               </div>
             </form>
