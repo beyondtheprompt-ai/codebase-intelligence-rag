@@ -101,17 +101,46 @@ function Branch() {
   </svg>;
 }
 
+type EvidencePhase = "file" | "lines" | "revision";
+const PHASES = [
+  { id: "file", label: "File", description: "The citation names the file the answer references." },
+  { id: "lines", label: "Lines", description: "Lift the cited range out of the file so you can check it yourself." },
+  { id: "revision", label: "Commit", description: "The link stays pinned to this revision, even if the branch moves." },
+] as const;
+type Specimen = { phase: EvidencePhase; file: string; range: string; revision: string; rowWidths: number[] };
+
+function EvidenceObject({ specimen }: { specimen: Specimen }) {
+  return <>
+    <div className="specimen-base">
+      <div className="specimen-bolts"><i /><i /><i /><i /></div>
+      <svg className="specimen-engraving" viewBox="0 0 210 80" fill="none">
+        <path d="M15 46h182M60 46l23-24h48l22 24" stroke="currentColor" strokeWidth="2" />
+        <circle cx="25" cy="46" r="5" /><circle cx="60" cy="46" r="5" /><circle cx="83" cy="22" r="5" />
+        <circle cx="153" cy="46" r="8" className="engraving-pin" /><circle cx="187" cy="46" r="5" />
+      </svg>
+      <div className="specimen-serial"><span>Indexed commit</span><strong>{specimen.revision}</strong></div>
+    </div>
+    <div className="specimen-page">
+      <div className="specimen-file"><span>Source file</span><strong>{specimen.file}</strong></div>
+      <div className="specimen-lines">{specimen.rowWidths.map((width, index) =>
+        <i key={index} style={{ width: `${width}%` }} />)}</div>
+      <div className="specimen-slot" />
+    </div>
+    <div className="specimen-extract"><span>Cited range</span><strong>L{specimen.range}</strong><div className="specimen-etch"><i /><i /><i /></div></div>
+  </>;
+}
+
 type SpatialNode = { label: string; value: string; detail: string; tone: "mint" | "amber" | "paper" };
 const CAMERA = { yaw: -23, pitch: 18 };
 
-function SpatialEvidence({ nodes, label }: { nodes: readonly SpatialNode[]; label: string }) {
+function SpatialEvidence({ nodes, label, specimen }: { nodes: readonly SpatialNode[]; label: string; specimen?: Specimen }) {
   const [camera, setCamera] = useState(CAMERA);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; yaw: number; pitch: number } | null>(null);
   const limit = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
   const turn = (direction: number) => setCamera(view => ({ ...view, yaw: limit(view.yaw + direction * 12, -45, 38) }));
 
-  return <figure className="spatial-evidence" aria-label={label}>
+  return <figure className={specimen ? "spatial-evidence specimen" : "spatial-evidence"} data-phase={specimen?.phase} aria-label={label}>
     <div className="spatial-index"><span>{label}</span><span>{nodes.length} layers</span></div>
     <div className="spatial-viewport" data-dragging={dragging} aria-hidden="true"
       onPointerDown={(event) => {
@@ -131,6 +160,7 @@ function SpatialEvidence({ nodes, label }: { nodes: readonly SpatialNode[]; labe
         <path d="M1 11V1h10M21 1h10v10m0 10v10H21M11 31H1V21M16 12v8m-4-4h8" stroke="currentColor" />
       </svg>
       <div className="spatial-world" style={{ "--yaw": `${camera.yaw}deg`, "--pitch": `${camera.pitch}deg` } as CSSProperties}>
+        {specimen ? <EvidenceObject specimen={specimen} /> : <>
         <div className="spatial-bed"><div /><span /><i /></div>
         {nodes.map((node, i) => <div className="spatial-part" key={node.label} data-tone={node.tone}
           style={{ "--node": i } as CSSProperties}>
@@ -140,7 +170,7 @@ function SpatialEvidence({ nodes, label }: { nodes: readonly SpatialNode[]; labe
             <strong title={node.value}>{node.value}</strong>
             <span className="spatial-detail" title={node.detail}>{node.detail}</span>
           </div>
-        </div>)}
+        </div>)}</>}
       </div>
     </div>
     <ol className="sr-only">{nodes.map(node => <li key={node.label}>{node.label}: {node.value}. {node.detail}.</li>)}</ol>
@@ -161,31 +191,43 @@ function SpatialEvidence({ nodes, label }: { nodes: readonly SpatialNode[]; labe
 function SampleDesk() {
   const [choice, setChoice] = useState(0);
   const [view, setView] = useState<"3d" | "code">("3d");
+  const [phase, setPhase] = useState<EvidencePhase>("file");
   const [opened, setOpened] = useState(false);
   const source = SAMPLE_SOURCES[choice];
   const excerpt = EXCERPTS[choice];
   const href = sourceHref(SAMPLE_REPO, source);
   return <section className="sample-desk" aria-labelledby="sample-title">
     <div className="sample-head">
-      <div><h2 id="sample-title">Read a worked example</h2><p>Concordance’s own source, pinned to <code>{SAMPLE_COMMIT.slice(0, 7)}</code>.</p></div>
+      <div><h2 id="sample-title">Anatomy of a citation</h2><p>Worked example from Concordance’s own source.</p></div>
     </div>
     <div className="sample-answer">
       <h3>{SAMPLE_QUESTION}</h3>
-      <p>It gathers code before generating an answer, then turns valid source references into links to files and line ranges.</p>
+      <p>It gathers code before generating an answer, then maps valid references back to where they were found.</p>
     </div>
     <div className="sample-files" role="group" aria-label="Example citations">
       {SAMPLE_SOURCES.map((item, i) => <button type="button" key={item.file} aria-pressed={choice === i}
-        onClick={() => {setOpened(true); setChoice(i);}}><span className="source-number">{i+1}</span><code>{item.file.split("/").at(-1)}</code></button>)}
+        onClick={() => {setOpened(true); setChoice(i); setPhase("file");}}><span className="source-number">{i+1}</span><code>{item.file.split("/").at(-1)}</code></button>)}
     </div>
     <div className="source-view-switch" role="group" aria-label="Example display">
       <button type="button" aria-pressed={view === "3d"} onClick={() => setView("3d")}>3D view</button>
       <button type="button" aria-pressed={view === "code"} onClick={() => {setOpened(true); setView("code");}}>Source code</button>
     </div>
-    {view === "3d" ? <SpatialEvidence key={source.file} label="Cited source in 3D" nodes={[
-      { label: "File", value: source.file.split("/").at(-1) ?? source.file, detail: source.file, tone: "paper" },
-      { label: "Cited lines", value: `${source.start_line}–${source.end_line}`, detail: "Exact source range", tone: "amber" },
-      { label: "Commit", value: SAMPLE_COMMIT.slice(0, 7), detail: "Indexed revision", tone: "mint" },
-    ]} /> : <div className="inspector-frame">
+    {view === "3d" ? <>
+      <SpatialEvidence key={source.file} label="Cited source in 3D" specimen={{
+        phase, file: source.file.split("/").at(-1) ?? source.file, range: `${source.start_line}–${source.end_line}`,
+        revision: SAMPLE_COMMIT.slice(0, 7), rowWidths: excerpt.lines.filter(line => line.trim()).slice(0, 6)
+          .map(line => Math.round(Math.min(95, 22 + line.trim().length * 0.85))),
+      }} nodes={[
+        { label: "File", value: source.file.split("/").at(-1) ?? source.file, detail: source.file, tone: "paper" },
+        { label: "Cited lines", value: `${source.start_line}–${source.end_line}`, detail: "Exact source range", tone: "amber" },
+        { label: "Commit", value: SAMPLE_COMMIT.slice(0, 7), detail: "Indexed revision", tone: "mint" },
+      ]} />
+      <div className="phase-controls" role="group" aria-label="Citation layers">
+        {PHASES.map((step, i) => <button type="button" key={step.id} aria-pressed={phase === step.id}
+          onClick={() => setPhase(step.id)}><span aria-hidden>{String(i + 1).padStart(2, "0")}</span> {step.label}</button>)}
+      </div>
+      <p className="phase-description" aria-live="polite">{PHASES.find(step => step.id === phase)?.description}</p>
+    </> : <div className="inspector-frame">
       <article key={source.file} className={opened ? "code-inspector leaf-open" : "code-inspector"} aria-label={`Excerpt from ${source.file}`}>
         <div className="code-bar"><code title={source.file}>{source.file}</code><span>L{source.start_line}–{source.end_line}</span></div>
         <pre aria-label="Cited code excerpt" tabIndex={0}><code>
@@ -541,19 +583,23 @@ export default function Page() {
     <main id="main-content">
       {!ready && <div className="front-desk">
         <section className="onboarding" aria-labelledby="workspace-title">
-          <h1 id="workspace-title">Open a repository</h1>
-          <p className="intro">Find a function, follow its callers, or ask how the code works. Check the answer against the cited lines.</p>
-          {repoForm}
+          <h1 id="workspace-title">Find your way through a codebase.</h1>
+          <p className="intro">Ask a question, trace a function, or open the exact lines behind an answer.</p>
+          <div className="entry-station">
+            <h2>Open a repository</h2>
+            {repoForm}
+          </div>
+
+        </section>
+        <SampleDesk />
           <div className="quick-start">
-            <h2>After indexing</h2>
+            <h2>What you can do</h2>
             <dl>
               <div><dt>Find a definition</dt><dd>Enter a Python function name.</dd></div>
               <div><dt>Trace a call</dt><dd>Ask what the function calls or who calls it.</dd></div>
               <div><dt>Check the source</dt><dd>Open the file at the indexed commit.</dd></div>
             </dl>
           </div>
-        </section>
-        <SampleDesk />
       </div>}
       {ready && repository && <div className="active-workspace">
         <section className="repo-bar" aria-label="Indexed repository">
