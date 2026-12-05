@@ -51,18 +51,50 @@ function OutArrow() {
   return <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 12l8-8m-6 0h6v6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 }
 
+const LAYERS = [
+  { label: "File", title: "chat.py", detail: "Find the code that builds the answer.", caption: "backend/app/api/chat.py", lines: "70–81", source: 0 },
+  { label: "Line range", title: "Lines 79–92", detail: "See how source IDs resolve to file and line references.", caption: "resolve_citations", lines: "79–92", source: 1 },
+  { label: "Commit", title: SAMPLE_COMMIT.slice(0, 7), detail: "Open the source at a fixed revision, not whatever is on main today.", caption: "Indexed revision", lines: "commit", source: 1 },
+] as const;
+
 function EvidenceTrace() {
-  return <svg className="evidence-trace" viewBox="0 0 460 180" aria-hidden="true">
-    <path className="trace-guide" d="M4 36h450M4 90h450M4 144h450M92 14v152m94-152v152m94-152v152m94-152v152" />
-    <path className="trace-wire" d="M88 90h64c31 0 26-50 60-50h84m-142 50h142m-144 0c31 0 26 50 60 50h84" />
-    <rect className="trace-node trace-core" x="15" y="73" width="73" height="34" rx="7" />
-    <text x="51" y="94" textAnchor="middle">Answer</text>
-    <rect className="trace-node" x="296" y="25" width="131" height="30" rx="5" />
-    <rect className="trace-node" x="296" y="75" width="131" height="30" rx="5" />
-    <rect className="trace-node" x="296" y="125" width="131" height="30" rx="5" />
-    <circle cx="310" cy="40" r="3"/><circle cx="310" cy="90" r="3"/><circle cx="310" cy="140" r="3"/>
-    <text x="322" y="44">File path</text><text x="322" y="94">Line range</text><text x="322" y="144">Commit</text>
-  </svg>;
+  const [active, setActive] = useState(0);
+  const stage = useRef<HTMLDivElement>(null);
+  const layer = LAYERS[active];
+  const href = sourceHref(SAMPLE_REPO, SAMPLE.citations[layer.source]);
+
+  return <figure className="evidence-exhibit" aria-label="Interactive 3D evidence example">
+    <div className="exhibit-top"><span>Evidence stack</span><span>Interactive example</span></div>
+    <div ref={stage} className="exhibit-stage" data-layer={active}
+      onPointerMove={(e) => {
+        if (e.pointerType === "touch" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        stage.current?.style.setProperty("--orbit-y", `${((e.clientX - box.left) / box.width - .5) * 16}deg`);
+        stage.current?.style.setProperty("--orbit-x", `${((e.clientY - box.top) / box.height - .5) * -12}deg`);
+      }}
+      onPointerLeave={() => {
+        stage.current?.style.removeProperty("--orbit-x");
+        stage.current?.style.removeProperty("--orbit-y");
+      }}>
+      <div className="exhibit-orbit" aria-hidden="true">
+        {LAYERS.map((item, index) => <div key={item.label} className={`exhibit-plate plate-${index} ${index === active ? "plate-current" : ""}`}>
+          <div className="plate-top"><span>0{index + 1} / {item.label}</span><span>{item.lines}</span></div>
+          <strong>{item.title}</strong><small>{item.caption}</small>
+          <div className="plate-marks"><i /><i /><i /><i /></div>
+          <div className="plate-edge" />
+        </div>)}
+      </div>
+    </div>
+    <figcaption className="exhibit-caption">
+      <div className="exhibit-controls" role="group" aria-label="Choose an evidence layer">
+        {LAYERS.map((item, index) => <button key={item.label} type="button" aria-pressed={active === index} onClick={() => setActive(index)}>{item.label}</button>)}
+      </div>
+      <div className="exhibit-description">
+        <span aria-live="polite">{layer.detail}</span>
+        {href && <a href={href} target="_blank" rel="noopener noreferrer">View source <OutArrow /></a>}
+      </div>
+    </figcaption>
+  </figure>;
 }
 
 function Result({ question, response, repo, sample = false }: {
@@ -220,11 +252,12 @@ export default function Page() {
           <div>
             <h1 id="workspace-title">Answers you<br className="hero-break" /> can trace.</h1>
             <p>Ask your codebase a question. Go straight from the answer to the file, lines, and commit behind it.</p>
+            <a className="workspace-entry" href="#results-workspace">Open the workspace <OutArrow /></a>
           </div>
           <EvidenceTrace />
         </section>
 
-        <div className="workspace-layout">
+        <div className="workspace-layout" id="results-workspace">
           <div className="workspace-controls">
             <RepositoryPanel url={url} onUrlChange={setUrl} onIndex={startIndexing} busy={indexing || asking} repository={repository} job={job} error={panelError} />
             <section className="workspace-prompts" aria-label="Suggested questions">
