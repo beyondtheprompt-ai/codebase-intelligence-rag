@@ -3,7 +3,6 @@
 Step-by-step build plan, Phase 0 → Phase 10. Each step is roughly one commit. Each phase ends with a **Definition of Done (DoD)** that is a **hard gate**: do not start phase N+1 until phase N's DoD passes.
 
 - **What to build** → this file
-- **Rules and contracts** → [CLAUDE.md](CLAUDE.md)
 - **Full detail on any subsystem** → [codebase_intelligence_rag_project_spec.md](codebase_intelligence_rag_project_spec.md)
 
 **Current position: Phase 0 COMPLETE · ✅ Phase 1 COMPLETE (11 of 11). ▶ Phase 2 next.**
