@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 
 import { Answer } from "@/components/Answer";
 import { ApiError, api } from "@/lib/api";
@@ -101,8 +101,66 @@ function Branch() {
   </svg>;
 }
 
+type SpatialNode = { label: string; value: string; detail: string; tone: "mint" | "amber" | "paper" };
+const CAMERA = { yaw: -23, pitch: 18 };
+
+function SpatialEvidence({ nodes, label }: { nodes: readonly SpatialNode[]; label: string }) {
+  const [camera, setCamera] = useState(CAMERA);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ id: number; x: number; y: number; yaw: number; pitch: number } | null>(null);
+  const limit = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+  const turn = (direction: number) => setCamera(view => ({ ...view, yaw: limit(view.yaw + direction * 12, -45, 38) }));
+
+  return <figure className="spatial-evidence" aria-label={label}>
+    <div className="spatial-index"><span>{label}</span><span>{nodes.length} layers</span></div>
+    <div className="spatial-viewport" data-dragging={dragging} aria-hidden="true"
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, ...camera };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setDragging(true);
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current;
+        if (!start || start.id !== event.pointerId) return;
+        setCamera({ yaw: limit(start.yaw + (event.clientX - start.x) * 0.22, -45, 38),
+          pitch: limit(start.pitch - (event.clientY - start.y) * 0.15, 4, 36) });
+      }}
+      onLostPointerCapture={() => { drag.current = null; setDragging(false); }}>
+      <svg className="spatial-reticle" viewBox="0 0 32 32" width="32" height="32" fill="none">
+        <path d="M1 11V1h10M21 1h10v10m0 10v10H21M11 31H1V21M16 12v8m-4-4h8" stroke="currentColor" />
+      </svg>
+      <div className="spatial-world" style={{ "--yaw": `${camera.yaw}deg`, "--pitch": `${camera.pitch}deg` } as CSSProperties}>
+        <div className="spatial-bed"><div /><span /><i /></div>
+        {nodes.map((node, i) => <div className="spatial-part" key={node.label} data-tone={node.tone}
+          style={{ "--node": i } as CSSProperties}>
+          <div className="spatial-thickness" />
+          <div className="spatial-surface">
+            <span className="spatial-tag">{node.label}</span>
+            <strong title={node.value}>{node.value}</strong>
+            <span className="spatial-detail" title={node.detail}>{node.detail}</span>
+          </div>
+        </div>)}
+      </div>
+    </div>
+    <ol className="sr-only">{nodes.map(node => <li key={node.label}>{node.label}: {node.value}. {node.detail}.</li>)}</ol>
+    <figcaption className="spatial-controls">
+      <span>Drag to rotate</span><div role="group" aria-label="3D rotation">
+        <button type="button" onClick={() => turn(-1)} disabled={camera.yaw <= -45} aria-label="Rotate left">
+          <svg viewBox="0 0 18 18" width="17" height="17" fill="none" aria-hidden="true"><path d="m7 3-3 3 3 3M4 6h6a4 4 0 0 1 0 8H7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
+        </button>
+        <button type="button" onClick={() => turn(1)} disabled={camera.yaw >= 38} aria-label="Rotate right">
+          <svg viewBox="0 0 18 18" width="17" height="17" fill="none" aria-hidden="true"><path d="m11 3 3 3-3 3m3-3H8a4 4 0 0 0 0 8h3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
+        </button>
+        <button type="button" onClick={() => setCamera(CAMERA)}>Reset</button>
+      </div>
+    </figcaption>
+  </figure>;
+}
+
 function SampleDesk() {
   const [choice, setChoice] = useState(0);
+  const [view, setView] = useState<"3d" | "code">("3d");
   const [opened, setOpened] = useState(false);
   const source = SAMPLE_SOURCES[choice];
   const excerpt = EXCERPTS[choice];
@@ -119,7 +177,15 @@ function SampleDesk() {
       {SAMPLE_SOURCES.map((item, i) => <button type="button" key={item.file} aria-pressed={choice === i}
         onClick={() => {setOpened(true); setChoice(i);}}><span className="source-number">{i+1}</span><code>{item.file.split("/").at(-1)}</code></button>)}
     </div>
-    <div className="inspector-frame">
+    <div className="source-view-switch" role="group" aria-label="Example display">
+      <button type="button" aria-pressed={view === "3d"} onClick={() => setView("3d")}>3D view</button>
+      <button type="button" aria-pressed={view === "code"} onClick={() => {setOpened(true); setView("code");}}>Source code</button>
+    </div>
+    {view === "3d" ? <SpatialEvidence key={source.file} label="Cited source in 3D" nodes={[
+      { label: "File", value: source.file.split("/").at(-1) ?? source.file, detail: source.file, tone: "paper" },
+      { label: "Cited lines", value: `${source.start_line}–${source.end_line}`, detail: "Exact source range", tone: "amber" },
+      { label: "Commit", value: SAMPLE_COMMIT.slice(0, 7), detail: "Indexed revision", tone: "mint" },
+    ]} /> : <div className="inspector-frame">
       <article key={source.file} className={opened ? "code-inspector leaf-open" : "code-inspector"} aria-label={`Excerpt from ${source.file}`}>
         <div className="code-bar"><code title={source.file}>{source.file}</code><span>L{source.start_line}–{source.end_line}</span></div>
         <pre aria-label="Cited code excerpt" tabIndex={0}><code>
@@ -132,8 +198,8 @@ function SampleDesk() {
           })}
         </code></pre>
       </article>
-    </div>
-    <div className="sample-footer"><span>Highlighted lines are from the cited revision.</span>{href && <a href={href} target="_blank" rel="noopener noreferrer">Open on GitHub <OutArrow /></a>}</div>
+    </div>}
+    <div className="sample-footer"><span>{view === "3d" ? "Example from a fixed Git revision." : "Highlighted lines are from the cited revision."}</span>{href && <a href={href} target="_blank" rel="noopener noreferrer">Open on GitHub <OutArrow /></a>}</div>
   </section>;
 }
 
@@ -187,6 +253,26 @@ type Navigation = {
   commit_hash: string; matches: NavSymbol[]; symbol: NavSymbol | null;
   links: NavCall[]; gaps: NavCall[]; files_scanned: number; files_omitted: number; limited: boolean;
 };
+function CallPreview({ call }: { call: NavCall }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  if (!call.target) return null;
+  return <div className="call-preview">
+    <div className="route-visual">
+      <div className="route-node"><span>Caller</span>{call.caller.name.split(".").at(-1)}</div>
+      <div className="route-arrow" aria-hidden="true">→</div>
+      <div className="route-node"><span>Inferred target</span>{call.target.name.split(".").at(-1)}</div>
+    </div>
+    <button type="button" className="call-depth-button" aria-expanded={open} aria-controls={id}
+      onClick={() => setOpen(prev => !prev)}>{open ? "Hide 3D call path" : "View 3D call path"}</button>
+    <div id={id} hidden={!open}>{open && <SpatialEvidence label="Call path in 3D" nodes={[
+      { label: "Caller", value: call.caller.name.split(".").at(-1) ?? call.caller.name, detail: call.caller.file, tone: "paper" },
+      { label: "Observed site", value: `Line ${call.line}`, detail: call.expression, tone: "amber" },
+      { label: "Inferred target", value: call.target.name.split(".").at(-1) ?? call.target.name, detail: call.target.file, tone: "mint" },
+    ]} />}</div>
+  </div>;
+}
+
 function NavigationPanel({ repository, name, setName, inputRef, onQuestion, asking }: {
   repository: Repository; name: string; setName: (name: string) => void;
   inputRef: RefObject<HTMLInputElement | null>; onQuestion: () => Promise<void>; asking: boolean;
@@ -279,11 +365,8 @@ function NavigationPanel({ repository, name, setName, inputRef, onQuestion, aski
     {data?.symbol && <div className="navigation-result" aria-live="polite">
       <h3>{data.symbol.name}</h3>
       <p>{cite(data.symbol.file, data.symbol.start_line, data.symbol.end_line)}</p>
-      {mode !== "definition" && data.links[0]?.target && <div className="route-visual" aria-hidden="true">
-        <div className="route-node"><span>Caller</span>{data.links[0].caller.name.split(".").at(-1)}</div>
-        <div className="route-arrow">→</div>
-        <div className="route-node"><span>Inferred target</span>{data.links[0].target.name.split(".").at(-1)}</div>
-      </div>}
+      {mode !== "definition" && data.links[0]?.target && <CallPreview
+        key={`${data.links[0].caller.id}:${data.links[0].line}:${data.links[0].target.id}`} call={data.links[0]} />}
       {mode !== "definition" && (mode === "trace"
         ? <div><h4>Downstream calls</h4>{data.links.length ? rows(data.links) : <p>No downstream targets resolved.</p>}</div>
         : <><div><h4>Potential callers</h4>{callers.length ? rows(callers) : <p>No callers resolved within this scan.</p>}</div>
