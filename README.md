@@ -149,7 +149,6 @@ frontend/       Next.js client
 
 | File | Purpose |
 |---|---|
-| [CLAUDE.md](CLAUDE.md) | Pinned decisions, engineering rules, data contracts |
 | [ROADMAP.md](ROADMAP.md) | Step-by-step plan, current position, health check, known gaps |
 | [codebase_intelligence_rag_project_spec.md](codebase_intelligence_rag_project_spec.md) | Full specification |
 
@@ -167,16 +166,10 @@ Deliberate, and worth stating plainly:
 
 ## How this was built
 
-Built with Claude Code, against a written specification and gated by tests. The process is
-visible in the repository rather than hidden by it:
+Built with Claude Code, against a written specification and gated by tests.
 
-- **[CLAUDE.md](CLAUDE.md)** pins the architecture, engineering rules, and data contracts —
-  decided once, then held. *"Parse, don't split"* and *"the LLM is not the search engine"* are
-  constraints the implementation is not permitted to violate.
-- **[.claude/skills/](.claude/skills/)** is ~1,200 lines of project-specific standards: how
-  tests are written here, how a provider adapter is added, why
-  `backend/tests/fixtures/tiny_repo/` must never be reformatted (tests assert its exact line
-  numbers), what closing out a phase requires.
+- Parse code structurally, and use retrieval rather than the LLM to find evidence.
+- Keep the exact line numbers in `backend/tests/fixtures/tiny_repo/` stable; tests rely on them.
 - **[ROADMAP.md](ROADMAP.md)** gates every phase behind a definition of done. Phase N+1 does
   not begin until Phase N's DoD passes.
 - Verification is mechanical, not vibes: 377 tests, `ruff`, and a pre-commit hook running both.
