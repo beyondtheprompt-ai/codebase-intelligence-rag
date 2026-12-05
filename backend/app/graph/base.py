@@ -10,6 +10,8 @@ from uuid import NAMESPACE_URL, uuid5
 class NodeKind(StrEnum):
     FILE = "File"
     CLASS = "Class"
+    INTERFACE = "Interface"
+    ENUM = "Enum"
     FUNCTION = "Function"
     METHOD = "Method"
     MODULE = "Module"
