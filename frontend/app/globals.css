@@ -283,3 +283,9 @@ a.source-entry:hover strong { text-decoration: underline; }
 .nav-choices small { display:block; font-weight:450; }
 .navigation-coverage { border-top:1px solid var(--rule); padding-top:.48rem; }
 @media(max-width:680px) { .navigation-panel input { font-size:1rem; } }
+
+.function-finder { display: grid; gap: 8px; }
+.function-finder h2 label { font-family: var(--font-prose); font-size:1.53rem; line-height:1.2; font-weight:620; margin:0; }
+.function-finder input { width:100%; min-height:42px; }
+.function-finder form button, .function-finder button { min-width:75px; }
+.navigation-modes button:disabled { cursor:not-allowed; }
