@@ -136,6 +136,102 @@ function Result({ question, response, repo, sample = false }: {
   </article>;
 }
 
+type NavSymbol = {
+  id: string; name: string; file: string; start_line: number; end_line: number; is_test: boolean;
+};
+type NavCall = {
+  caller: NavSymbol; target: NavSymbol | null; expression: string;
+  line: number; depth: number; reason: string;
+};
+type Navigation = {
+  commit_hash: string; matches: NavSymbol[]; symbol: NavSymbol | null;
+  links: NavCall[]; gaps: NavCall[]; files_scanned: number; files_omitted: number; limited: boolean;
+};
+type NavMode = "trace" | "impact";
+
+function NavigationPanel({ repository }: { repository: Repository }) {
+  const [mode, setMode] = useState<NavMode>("trace");
+  const [name, setName] = useState("");
+  const [data, setData] = useState<Navigation | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const run = async (selected: string, nextMode = mode) => {
+    const query = selected.trim();
+    if (!query) return;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true); setError(""); setData(null);
+    try {
+      const args = new URLSearchParams({ mode: nextMode, symbol: query });
+      const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+      const response = await fetch(`${base}/repositories/${encodeURIComponent(repository.id)}/navigation?${args}`,
+        { signal: controller.signal });
+      if (!response.ok) {
+        const reason = await response.json().catch(() => null);
+        throw new Error(typeof reason?.detail === "string" ? reason.detail : "Could not explore this symbol.");
+      }
+      const result: Navigation = await response.json();
+      if (!controller.signal.aborted) setData(result);
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(describe(cause));
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  };
+  const switchMode = (next: NavMode) => {
+    if (next === mode) return;
+    setMode(next);
+    const selected = data?.symbol?.id ?? name;
+    if (selected.trim()) void run(selected, next);
+  };
+  const cite = (file: string, start: number, end: number) => {
+    const href = data && sourceHref(repository.url, { file, start_line: start, end_line: end, symbol: null, commit_hash: data.commit_hash });
+    const label = `${file}:${start}${start === end ? "" : `–${end}`}`;
+    return href ? <a href={href} target="_blank" rel="noopener noreferrer">{label}</a> : <span>{label}</span>;
+  };
+  const rows = (items: NavCall[], unresolved = false) =>
+    <ul className="nav-rows">{items.map((call, index) =>
+      <li key={`${call.caller.id}-${call.line}-${index}`}>
+        <div><strong>{call.caller.name}</strong> <span aria-hidden>→</span> <strong>{call.target?.name ?? call.expression}</strong></div>
+        <div>{cite(call.caller.file, call.line, call.line)} <small>{unresolved ? "Observed call; target unresolved" : `Inferred target · step ${call.depth}`}</small></div>
+      </li>)}</ul>;
+  const callers = data?.links.filter((link) => !link.caller.is_test) ?? [];
+  const tests = data?.links.filter((link) => link.caller.is_test) ?? [];
+  return <section className="navigation-panel" aria-labelledby="navigation-heading">
+    <div className="navigation-heading"><div><h2 id="navigation-heading">Explore a symbol</h2>
+      <p>Python only. Source lines are observed; call targets are inferred from static names.</p></div>
+      <div className="navigation-modes" role="group" aria-label="Navigation view">
+        <button type="button" aria-pressed={mode === "trace"} onClick={() => switchMode("trace")}>Trace code path</button>
+        <button type="button" aria-pressed={mode === "impact"} onClick={() => switchMode("impact")}>Change impact</button>
+      </div>
+    </div>
+    <form onSubmit={(event) => { event.preventDefault(); void run(name); }}>
+      <label htmlFor="nav-symbol">Function or method name</label>
+      <div><input id="nav-symbol" value={name} onChange={event => setName(event.target.value)} maxLength={240} placeholder="e.g. resolve_citations" />
+        <button type="submit" disabled={busy || !name.trim()}>Explore</button></div>
+    </form>
+    {busy && <p role="status">Reading the indexed source…</p>}
+    {error && <p role="alert">{error}</p>}
+    {data && !data.symbol && (data.matches.length ? <div><h3>Choose a definition</h3><ul className="nav-choices">{data.matches.map((item) =>
+      <li key={item.id}><button type="button" onClick={() => void run(item.id)}>{item.name}<small>{item.file}:{item.start_line}</small></button></li>)}</ul></div>
+      : <p>No matching Python definition was found in the scanned files.</p>)}
+    {data?.symbol && <>
+      <h3>{data.symbol.name}</h3>
+      <p>{cite(data.symbol.file, data.symbol.start_line, data.symbol.end_line)}</p>
+      {mode === "trace"
+        ? <div><h4>Downstream calls</h4>{data.links.length ? rows(data.links) : <p>No downstream targets resolved.</p>}</div>
+        : <><div><h4>Potential callers</h4>{callers.length ? rows(callers) : <p>No callers resolved within this scan.</p>}</div>
+            <div><h4>Related tests</h4>{tests.length ? rows(tests) : <p>No linked test functions found. This is not a coverage result.</p>}</div></>}
+      <div><h4>{mode === "trace" ? "Unresolved calls" : "Unverified mentions"}</h4>
+        {data.gaps.length ? rows(data.gaps, true) : <p>No unresolved sites reported in these results.</p>}</div>
+    </>}
+    {data && <p className="navigation-coverage">{data.files_scanned} Python files scanned{data.files_omitted ? `; ${data.files_omitted} omitted` : ""}.{data.limited ? " Results reached a scan or depth limit." : ""} Other languages and runtime dispatch are not analyzed.</p>}
+  </section>;
+}
+
 export default function Page() {
   const [url, setUrl] = useState("");
   const [repository, setRepository] = useState<Repository | null>(null);
@@ -275,6 +371,7 @@ export default function Page() {
                 <button type="submit" disabled={!ready || asking || indexing || !question.trim()}>{asking ? "Asking…" : "Ask"} <span aria-hidden>↑</span></button>
               </div>
             </form>
+            {ready && repository && <NavigationPanel key={`${repository.id}:${repository.commit_hash}`} repository={repository} />}
             <div className="workspace-stack">
               {!hasExchanges && <Result question={SAMPLE_QUESTION} response={SAMPLE} repo={SAMPLE_REPO} sample />}
               {exchanges.map((exchange) => exchange.response

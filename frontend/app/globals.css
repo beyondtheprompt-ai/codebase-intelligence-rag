@@ -257,3 +257,29 @@ a.source-entry:hover strong { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   .exhibit-orbit, .exhibit-plate { transition:none; }
 }
+
+.navigation-panel {
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 13px;
+  margin-top: 15px; padding: 16px 18px; display: grid; gap: 12px; min-width: 0;
+}
+.navigation-heading { display:flex; align-items:flex-start; gap:12px; justify-content:space-between; flex-wrap:wrap; }
+.navigation-heading h2 { font-family: var(--font-prose); font-size: 1.38rem; line-height: 1.15; }
+.navigation-panel p, .navigation-panel small { color:var(--muted); font-size:.78rem; line-height:1.45; }
+.navigation-heading p { margin-top:.25rem; }
+.navigation-modes { display:flex; flex-wrap:wrap; gap:5px; }
+.navigation-panel button { border:1px solid var(--rule); border-radius:6px; color:var(--forest); background:var(--paper); padding:.42rem .6rem; font-size:.78rem; font-weight:650; }
+.navigation-panel button[aria-pressed="true"], .navigation-panel form button:not(:disabled) { background:var(--forest); color:white; border-color:var(--forest); }
+.navigation-panel button:disabled { opacity:.62; cursor:not-allowed; }
+.navigation-panel form label { font-size:.77rem; font-weight:670; display:block; margin-bottom:.4rem; }
+.navigation-panel form div { display:flex; gap:.42rem; }
+.navigation-panel input { width: min(100%,380px); min-width:0; border:1px solid var(--rule); border-radius:6px; padding:.43rem .55rem; font-size:.89rem; }
+.navigation-panel h3, .navigation-panel h4 { font-size:.87rem; font-weight:720; overflow-wrap:anywhere; }
+.navigation-panel h4 { margin-bottom:.3rem; }
+.nav-rows, .nav-choices { list-style:none; display:grid; gap:5px; }
+.nav-rows li { border-left:2px solid #91ad99; background:var(--paper); font-size:.75rem; padding:6px 8px; overflow-wrap:anywhere; }
+.nav-rows li div:last-child { display:flex; flex-wrap:wrap; column-gap:.6rem; }
+.navigation-panel a { text-decoration:underline; text-underline-offset:2px; overflow-wrap:anywhere; }
+.nav-choices button { text-align:left; overflow-wrap:anywhere; }
+.nav-choices small { display:block; font-weight:450; }
+.navigation-coverage { border-top:1px solid var(--rule); padding-top:.48rem; }
+@media(max-width:680px) { .navigation-panel input { font-size:1rem; } }
