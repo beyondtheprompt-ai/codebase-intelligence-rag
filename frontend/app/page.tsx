@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject, type CSSProperties } from "react";
 
 import { Answer } from "@/components/Answer";
-import { RepositoryPanel } from "@/components/RepositoryPanel";
 import { ApiError, api } from "@/lib/api";
 import type { ChatResponse, Citation, Exchange, IngestionJob, Repository } from "@/lib/types";
 import { TERMINAL_STATUSES } from "@/lib/types";
@@ -31,7 +30,7 @@ const SAMPLE: ChatResponse = {
   context_truncated: false,
 };
 
-const PROMPTS = ["Where do answers get their citations?", "How is a repository indexed?", "What happens when there isn’t enough evidence?"];
+const PROMPTS = ["How is this project organized?", "Where does the application start?", "What tests are included?"];
 
 function sourceHref(repo: string, source: Citation): string | null {
   const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(repo);
@@ -53,46 +52,49 @@ function OutArrow() {
 }
 
 const LAYERS = [
-  { label: "File", title: "chat.py", detail: "Find the code that builds the answer.", caption: "backend/app/api/chat.py", lines: "70–81", source: 0 },
-  { label: "Line range", title: "Lines 79–92", detail: "See how source IDs resolve to file and line references.", caption: "resolve_citations", lines: "79–92", source: 1 },
-  { label: "Commit", title: SAMPLE_COMMIT.slice(0, 7), detail: "Open the source at a fixed revision, not whatever is on main today.", caption: "Indexed revision", lines: "commit", source: 1 },
+  { label: "File", title: "chat.py", detail: "See which file the answer came from.", caption: "backend/app/api/chat.py", lines: "L70–81", source: 0 },
+  { label: "Lines", title: "resolve_citations()", detail: "Inspect the exact lines instead of searching the whole file.", caption: "prompt_builder.py", lines: "L79–92", source: 1 },
+  { label: "Commit", title: SAMPLE_COMMIT.slice(0, 7), detail: "Open the version that was indexed, even after the branch changes.", caption: "Indexed revision", lines: "Git SHA", source: 1 },
 ] as const;
 
 function EvidenceTrace() {
   const [active, setActive] = useState(0);
-  const stage = useRef<HTMLDivElement>(null);
   const layer = LAYERS[active];
   const href = sourceHref(SAMPLE_REPO, SAMPLE.citations[layer.source]);
 
-  return <figure className="evidence-exhibit" aria-label="Interactive 3D evidence example">
-    <div className="exhibit-top"><span>Evidence stack</span><span>Interactive example</span></div>
-    <div ref={stage} className="exhibit-stage" data-layer={active}
+  return <figure className="prism" aria-label="Interactive 3D source preview">
+    <div className="prism-top"><span><i /> Evidence preview</span><span>Example, not your repo</span></div>
+    <div className="prism-viewport" aria-hidden="true"
       onPointerMove={(e) => {
         if (e.pointerType === "touch" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-        const box = e.currentTarget.getBoundingClientRect();
-        stage.current?.style.setProperty("--orbit-y", `${((e.clientX - box.left) / box.width - .5) * 16}deg`);
-        stage.current?.style.setProperty("--orbit-x", `${((e.clientY - box.top) / box.height - .5) * -12}deg`);
+        const rect = e.currentTarget.getBoundingClientRect();
+        e.currentTarget.style.setProperty("--yaw", `${((e.clientX - rect.left) / rect.width - .5) * 16}deg`);
+        e.currentTarget.style.setProperty("--pitch", `${((e.clientY - rect.top) / rect.height - .5) * -12}deg`);
       }}
-      onPointerLeave={() => {
-        stage.current?.style.removeProperty("--orbit-x");
-        stage.current?.style.removeProperty("--orbit-y");
+      onPointerLeave={(e) => {
+        e.currentTarget.style.removeProperty("--yaw");
+        e.currentTarget.style.removeProperty("--pitch");
       }}>
-      <div className="exhibit-orbit" aria-hidden="true">
-        {LAYERS.map((item, index) => <div key={item.label} className={`exhibit-plate plate-${index} ${index === active ? "plate-current" : ""}`}>
-          <div className="plate-top"><span>0{index + 1} / {item.label}</span><span>{item.lines}</span></div>
-          <strong>{item.title}</strong><small>{item.caption}</small>
-          <div className="plate-marks"><i /><i /><i /><i /></div>
-          <div className="plate-edge" />
+      <div className="prism-grid" />
+      <div className="prism-stage">
+        {LAYERS.map((item, i) => <div key={item.label} className="prism-plane" data-active={i === active}
+          style={{ "--slot": (i - active + LAYERS.length) % LAYERS.length } as CSSProperties}>
+          <div className="prism-face">
+            <div><span>0{i + 1} / {item.label}</span><span>{item.lines}</span></div>
+            <strong>{item.title}</strong><small>{item.caption}</small>
+            <span className="prism-glyph"><i /><i /><i /></span>
+          </div><div className="prism-edge" />
         </div>)}
       </div>
+      <span className="prism-coordinate">SOURCE / REVISION</span>
     </div>
-    <figcaption className="exhibit-caption">
-      <div className="exhibit-controls" role="group" aria-label="Choose an evidence layer">
-        {LAYERS.map((item, index) => <button key={item.label} type="button" aria-pressed={active === index} onClick={() => setActive(index)}>{item.label}</button>)}
+    <figcaption>
+      <div className="prism-tabs" role="group" aria-label="Evidence layers">
+        {LAYERS.map((item, i) => <button key={item.label} type="button" aria-pressed={active === i}
+          onClick={() => setActive(i)}><span>0{i + 1}</span> {item.label}</button>)}
       </div>
-      <div className="exhibit-description">
-        <span aria-live="polite">{layer.detail}</span>
-        {href && <a href={href} target="_blank" rel="noopener noreferrer">View source <OutArrow /></a>}
+      <div className="prism-note"><span aria-live="polite">{layer.detail}</span>
+        {href && <a href={href} target="_blank" rel="noopener noreferrer">Source <OutArrow /></a>}
       </div>
     </figcaption>
   </figure>;
@@ -216,13 +218,13 @@ function NavigationPanel({ repository, name, setName, inputRef, onQuestion, aski
   const tests = data?.links.filter((link) => link.caller.is_test) ?? [];
   return <section className="navigation-panel" aria-labelledby="navigation-heading">
     <form className="function-finder" onSubmit={(event) => { event.preventDefault(); submit(); }}>
-      <h2 id="navigation-heading"><label htmlFor="question">Find or ask about a function</label></h2>
+      <h2 id="navigation-heading"><label htmlFor="question">Ask your codebase</label></h2>
       <div><input ref={inputRef} id="question" value={name} onChange={event => setName(event.target.value)} maxLength={240}
-        aria-describedby="finder-hint" placeholder="e.g. read_scalar or What calls read_scalar?" />
-        <button type="submit" disabled={busy || asking || intent.kind === "empty"}>
+        aria-describedby="finder-hint" placeholder="Try a function name or “Where does the app start?”" />
+        <button type="submit" disabled={busy || asking || intent.kind === "empty"} aria-busy={busy || asking}>
           {asking ? "Asking…" : busy ? "Finding…" : intent.kind === "question" ? "Ask" : "Find"}
         </button></div>
-      <p id="finder-hint">Find Python definitions and call paths, or ask a question about the whole repository.</p>
+      <p id="finder-hint">Use a function name for Python definitions and call paths, or ask a question in plain English.</p>
     </form>
     {(intent.kind === "function" || data) && <div className="navigation-heading">
       <div className="navigation-modes" role="group" aria-label="Function result view">
@@ -237,16 +239,22 @@ function NavigationPanel({ repository, name, setName, inputRef, onQuestion, aski
     {data && !data.symbol && (data.matches.length ? <div><h3>Choose a definition</h3><ul className="nav-choices">{data.matches.map((item) =>
       <li key={item.id}><button type="button" onClick={() => void run(item.id, mode, shownInput)}>{item.name}<small>{item.file}:{item.start_line}</small></button></li>)}</ul></div>
       : <p>No matching Python definition was found in the scanned files.</p>)}
-    {data?.symbol && <>
+    {data?.symbol && <div className="navigation-result" aria-live="polite">
       <h3>{data.symbol.name}</h3>
       <p>{cite(data.symbol.file, data.symbol.start_line, data.symbol.end_line)}</p>
+      {mode !== "definition" && data.links[0]?.target && <div className="route-visual" aria-hidden="true">
+        <div className="route-node"><span>Caller</span>{data.links[0].caller.name.split(".").at(-1)}</div>
+        <div className="route-arrow">→</div>
+        <div className="route-node"><span>Inferred target</span>{data.links[0].target.name.split(".").at(-1)}</div>
+      </div>}
       {mode !== "definition" && (mode === "trace"
         ? <div><h4>Downstream calls</h4>{data.links.length ? rows(data.links) : <p>No downstream targets resolved.</p>}</div>
         : <><div><h4>Potential callers</h4>{callers.length ? rows(callers) : <p>No callers resolved within this scan.</p>}</div>
             <div><h4>Related tests</h4>{tests.length ? rows(tests) : <p>No linked test functions found. This is not a coverage result.</p>}</div></>)}
-      {mode !== "definition" && <div><h4>{mode === "trace" ? "Unresolved calls" : "Unverified mentions"}</h4>
-        {data.gaps.length ? rows(data.gaps, true) : <p>No unresolved sites reported in these results.</p>}</div>}
-    </>}
+      {mode !== "definition" && data.gaps.length > 0 && <details className="route-gaps">
+        <summary>{mode === "trace" ? "Unresolved calls" : "Unverified mentions"} ({data.gaps.length})</summary>
+        {rows(data.gaps, true)}</details>}
+    </div>}
     {data && <p className="navigation-coverage">{data.files_scanned} Python files scanned{data.files_omitted ? `; ${data.files_omitted} omitted` : ""}.{data.limited ? " Results reached a scan or depth limit." : ""} Other languages and runtime dispatch are not analyzed.</p>}
   </section>;
 }
@@ -257,12 +265,15 @@ export default function Page() {
   const [job, setJob] = useState<IngestionJob | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [indexing, setIndexing] = useState(false);
+  const [manage, setManage] = useState(false);
+  const [example, setExample] = useState(false);
+  const focusQuery = useRef(false);
+  const hasStarted = useRef(false);
 
   const [question, setQuestion] = useState("");
   const [exchanges, setExchanges] = useState<(Exchange & { repoUrl: string })[]>([]);
   const [asking, setAsking] = useState(false);
 
-  const transcriptEnd = useRef<HTMLDivElement>(null);
   const promptInput = useRef<HTMLInputElement>(null);
   const hasExchanges = exchanges.length > 0;
 
@@ -272,13 +283,13 @@ export default function Page() {
     api
       .listRepositories()
       .then((repositories) => {
-        const existing = repositories[0];
-        if (existing) {
+        const existing = repositories.find((item) => item.status === "ready") ?? repositories[0];
+        if (existing && !hasStarted.current) {
           setRepository(existing);
           setUrl(existing.url);
         }
       })
-      .catch((error) => setPanelError(describe(error)));
+      .catch((error) => { if (!hasStarted.current) setPanelError(describe(error)); });
   }, []);
 
   // Poll while ingestion is in flight. Chained timeouts rather than an
@@ -292,10 +303,18 @@ export default function Page() {
       try {
         const latest = await api.ingestionStatus(repository.id);
         if (cancelled) return;
-        setJob(latest);
         if (TERMINAL_STATUSES.includes(latest.status)) {
-          setRepository(await api.getRepository(repository.id));
+          const updated = await api.getRepository(repository.id);
+          if (cancelled) return;
+          if (updated.status === "ready") {
+            focusQuery.current = true;
+            setManage(false);
+          }
+          setRepository(updated);
+          setJob(latest);
           setIndexing(false);
+        } else {
+          setJob(latest);
         }
       } catch (error) {
         if (!cancelled) {
@@ -311,18 +330,16 @@ export default function Page() {
     };
   }, [job, repository]);
 
-  useEffect(() => {
-    if (!hasExchanges) return;
-    transcriptEnd.current?.scrollIntoView({ behavior: "instant", block: "nearest" });
-  }, [exchanges, hasExchanges]);
-
   const startIndexing = useCallback(async () => {
+    hasStarted.current = true;
     setPanelError(null);
+    setJob(null);
     setIndexing(true);
     try {
       const registered = await api.registerRepository(url.trim());
       setRepository(registered);
       setExchanges([]);
+      setQuestion("");
       setJob(await api.startIngestion(registered.id));
     } catch (error) {
       setPanelError(describe(error));
@@ -354,54 +371,86 @@ export default function Page() {
     }
   }, [question, repository, asking, indexing]);
 
-  const ready = repository?.status === "ready";
+  const ready = repository?.status === "ready" && !indexing;
 
-  return (
-    <div className="concordance-shell">
-      <header className="workspace-header">
-        <div className="workspace-brand"><div className="workspace-mark"><Mark /></div><span>Concordance<small>Codebase intelligence</small></span></div>
-        <span className={ready ? "connection-pill connection-ready" : "connection-pill"}><span aria-hidden />{ready ? "Repository indexed" : indexing ? "Indexing repository" : "No index selected"}</span>
-      </header>
-      <main>
+  useEffect(() => {
+    if (!ready || !focusQuery.current) return;
+    focusQuery.current = false;
+    promptInput.current?.focus();
+  }, [ready]);
+
+  const repoForm = <form className="repo-connect" onSubmit={(event) => { event.preventDefault(); void startIndexing(); }}>
+    <label htmlFor="repo-url">Public GitHub repository</label>
+    <div className="input-row">
+      <input id="repo-url" type="text" value={url} onChange={(event) => setUrl(event.target.value)}
+        placeholder="github.com/owner/repo" autoComplete="off" spellCheck={false}
+        autoCapitalize="none" inputMode="url" aria-describedby="repo-help" disabled={indexing} />
+      <button className="primary" type="submit" disabled={!url.trim() || indexing || asking}>
+        {indexing ? "Indexing…" : ready && url.trim() === repository?.url ? "Re-index" : "Index repo"} <OutArrow />
+      </button>
+    </div>
+    <p id="repo-help">Use the repository homepage. Concordance indexes its default branch.</p>
+    {indexing && <div className="repo-progress">
+      <p role="status">{job?.status === "ready" ? "Opening workspace" : job?.current_step ?? "Starting repository index"}{job && ` · ${job.progress}%`}</p>
+      <progress aria-label="Repository indexing progress" max="100" value={job?.progress} />
+    </div>}
+    {(panelError || !indexing && (job?.status === "failed" || repository?.status === "failed")) &&
+      <p className="inline-error" role="alert">{panelError || job?.error_message || repository?.error_message || "Indexing failed. Check the link and try again."}</p>}
+  </form>;
+
+  return <div className="concordance-shell">
+    <a href="#main-content" className="skip-link">Skip to workspace</a>
+    <header className="workspace-header">
+      <div className="workspace-brand"><span className="workspace-mark"><Mark /></span><span>Concordance<small>Codebase intelligence</small></span></div>
+      <span className="connection-pill"><i data-ready={ready} />{ready ? "Repo indexed" : indexing ? "Indexing…" : "Ready to connect"}</span>
+    </header>
+    <main id="main-content">
+      {!ready && <>
         <section className="workspace-hero" aria-labelledby="workspace-title">
-          <div>
-            <h1 id="workspace-title">Answers you<br className="hero-break" /> can trace.</h1>
-            <p>Ask your codebase a question. Go straight from the answer to the file, lines, and commit behind it.</p>
-            <a className="workspace-entry" href="#results-workspace">Open the workspace <OutArrow /></a>
+          <div className="hero-copy">
+            <span className="eyeline">Repository workspace</span>
+            <h1 id="workspace-title">Ask the repo.<br /><span>See the code.</span></h1>
+            <p>Find your way through an unfamiliar codebase. Ask in plain English and jump straight to the lines behind the answer.</p>
+            {repoForm}
           </div>
           <EvidenceTrace />
         </section>
-
-        <div className="workspace-layout" id="results-workspace">
-          <div className="workspace-controls">
-            <RepositoryPanel url={url} onUrlChange={setUrl} onIndex={startIndexing} busy={indexing || asking} repository={repository} job={job} error={panelError} />
-            <section className="workspace-prompts" aria-label="Suggested questions">
-              <h2>Try asking</h2>
-              {PROMPTS.map((prompt) => <button key={prompt} type="button" disabled={!ready || asking || indexing} onClick={() => { setQuestion(prompt); promptInput.current?.focus(); }}><span>{prompt}</span><OutArrow /></button>)}
-              {!ready && <p>Index a public GitHub repository to try these.</p>}
-            </section>
-          </div>
-
-          <div className="workspace-results">
-            {ready && repository && !indexing
-              ? <NavigationPanel key={`${repository.id}:${repository.commit_hash}`} repository={repository}
-                  name={question} setName={setQuestion} inputRef={promptInput} onQuestion={ask} asking={asking} />
-              : <div className="workspace-composer"><p>Index a GitHub repository to find functions and ask questions.</p></div>}
-            <div className="workspace-stack">
-              {!ready && !hasExchanges && <Result question={SAMPLE_QUESTION} response={SAMPLE} repo={SAMPLE_REPO} sample />}
-              {exchanges.map((exchange) => exchange.response
-                ? <Result key={exchange.id} question={exchange.question} response={exchange.response} repo={exchange.repoUrl} />
-                : <article key={exchange.id} className="result-dossier result-pending">
-                    <h2>{exchange.question}</h2>
-                    {exchange.error
-                      ? <p role="alert">{exchange.error}</p>
-                      : <p role="status">Retrieving evidence and composing an answer…</p>}
-                  </article>)}
-              <div ref={transcriptEnd} />
-            </div>
-          </div>
+        <div className="getting-started" aria-label="How it works">
+          <div><span>01</span><strong>Connect</strong><p>Paste a public GitHub repo.</p></div>
+          <div><span>02</span><strong>Ask</strong><p>Enter a question or function name.</p></div>
+          <div><span>03</span><strong>Verify</strong><p>Open the exact lines on GitHub.</p></div>
         </div>
-      </main>
-    </div>
-  );
+        <div className="example-wrap">
+          <button type="button" className="text-button" aria-expanded={example} aria-controls="worked-example" onClick={() => setExample((show) => !show)}>{example ? "Hide" : "View"} an example answer <span aria-hidden>{example ? "−" : "+"}</span></button>
+          <div id="worked-example" hidden={!example}><Result question={SAMPLE_QUESTION} response={SAMPLE} repo={SAMPLE_REPO} sample /></div>
+        </div>
+      </>}
+      {ready && repository && <div className="active-workspace">
+        <section className="repo-bar" aria-label="Indexed repository">
+          <div className="repo-identity"><span className="repo-branch" aria-hidden>⑂</span><div><h1>{repository.name}</h1>
+            <p>{repository.default_branch ?? "Default branch"}{repository.commit_hash && ` · ${repository.commit_hash.slice(0, 7)}`} · {repository.file_count.toLocaleString()} files</p></div></div>
+          <button type="button" className="text-button repo-change" aria-expanded={manage} aria-controls="repo-settings"
+            onClick={() => setManage((show) => !show)}>{manage ? "Close" : "Change repo"}</button>
+        </section>
+        <div id="repo-settings" hidden={!manage && !panelError}>{repoForm}</div>
+        <NavigationPanel key={`${repository.id}:${repository.commit_hash}`} repository={repository}
+          name={question} setName={setQuestion} inputRef={promptInput} onQuestion={ask} asking={asking} />
+        {!hasExchanges && <section className="workspace-prompts" aria-label="Suggested questions">
+          <span>Try asking</span>
+          {PROMPTS.map((prompt) => <button key={prompt} type="button" disabled={asking}
+            onClick={() => { setQuestion(prompt); promptInput.current?.focus(); }}>{prompt}</button>)}
+        </section>}
+        <div className="workspace-stack">
+          {[...exchanges].reverse().map((exchange) => exchange.response
+            ? <Result key={exchange.id} question={exchange.question} response={exchange.response} repo={exchange.repoUrl} />
+            : <article key={exchange.id} className="result-dossier result-pending">
+                <h2>{exchange.question}</h2>
+                {exchange.error ? <p role="alert">{exchange.error}</p>
+                  : <p role="status">Looking up source evidence…</p>}
+              </article>)}
+        </div>
+      </div>}
+    </main>
+    <footer className="workspace-footer"><span>Concordance</span><span>Read the answer. Check the source.</span></footer>
+  </div>;
 }
