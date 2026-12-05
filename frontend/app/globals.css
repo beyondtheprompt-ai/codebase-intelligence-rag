@@ -182,3 +182,84 @@ a.source-entry:hover { border-color: var(--evidence); }
   .prism-stage { transform: translate(-50%,-50%) scale(var(--scale)) rotateX(33deg) rotateY(-19deg) rotateZ(-13deg); }
   .route-node { animation: none; }
 }
+
+/* The evidence camera follows ordinary document scroll. The workspace never
+   waits for it, and the example can also be explored entirely by buttons. */
+.evidence-journey { align-items: stretch; grid-template-rows: auto auto auto; column-gap: clamp(28px, 4.6vw, 72px); row-gap: 0; }
+.journey-intro { grid-area: 1 / 1; align-self: center; }
+.journey-scene { grid-area: 1 / 2 / 4 / 3; min-width: 0; position: sticky; top: 24px; align-self: start; }
+.journey-chapter { grid-column: 1; display: grid; align-items: center; min-width: 0; border-top: 1px solid var(--line); }
+.journey-chapter > div { position: relative; isolation: isolate; padding: 54px 12px 54px 0; }
+.journey-chapter h2 { color: var(--text); font-weight: 660; font-size: clamp(2rem, 4.4vw, 4.55rem); line-height: 1; letter-spacing: -.065em; margin: 15px 0; }
+.journey-chapter p { color: var(--muted); max-width: 38ch; font-size: clamp(.95rem,1.3vw,1.12rem); line-height: 1.62; }
+.journey-chapter code { display: inline-block; margin-top: 16px; border: 1px solid var(--line); background: #171929; border-radius: 7px; padding: 7px 9px; font: .74rem var(--font-code); color: var(--text); overflow-wrap: anywhere; }
+.journey-chapter code span { color: var(--evidence); }
+.journey-final .text-button { display: inline-flex; align-items: center; gap: .55em; margin-top: 14px; text-decoration: underline; }
+.chapter-index { position: absolute; top: 21px; right: 15px; font: 720 clamp(4rem,11vw,10rem)/1 var(--font-code); color: #9290d51c; z-index: -1; letter-spacing: -.1em; pointer-events: none; }
+.journey-guide { color: var(--muted); display: inline-flex; gap: 9px; align-items: center; min-height: 42px; margin-top: 17px; font-size: .76rem; }
+.journey-guide span { color: var(--accent); }
+.journey-guide:hover { text-decoration: underline; }
+.evidence-journey .prism-viewport {
+  --travel: 0;
+  background:
+    radial-gradient(circle at calc(35% + var(--travel) * 23%) 35%, #9194ff22, transparent 50%),
+    radial-gradient(ellipse at 68% 62%, #222849, #101120 74%);
+  height: clamp(275px, 43vh, 460px);
+}
+.evidence-journey .prism-grid {
+  transform: rotateX(calc(64deg - var(--travel) * 8deg)) rotateZ(calc(-20deg + var(--travel) * 16deg)) translateY(19%);
+}
+.evidence-journey .prism-stage {
+  --scale: .84;
+  top: 52%;
+  transform: translate(-50%,-50%) scale(var(--scale))
+    rotateX(calc(38deg - var(--travel) * 17deg + var(--pitch, 0deg)))
+    rotateY(calc(-20deg + var(--travel) * 29deg + var(--yaw, 0deg)))
+    rotateZ(calc(-14deg + var(--travel) * 17deg));
+  transition: transform 180ms cubic-bezier(.22,.61,.36,1);
+}
+.evidence-journey .prism-plane {
+  transform: translate3d(calc(var(--slot) * (14px + var(--travel) * 20px) - 17px),
+    calc(var(--slot) * (61px + var(--travel) * 18px) - 67px),
+    calc(75px - var(--slot) * (46px + var(--travel) * 9px)));
+}
+.prism-base {
+  position: absolute; inset: 0;
+  transform: translate3d(31px, 103px, -50px) scale(1.19);
+  border: 1px solid #969eed38; border-radius: 17px; background: linear-gradient(120deg,#15182d73,#60609919);
+  box-shadow: 0 24px 45px #04061375; pointer-events: none;
+}
+.prism-base span { position: absolute; inset: 7px; border: 1px dashed #9fa5f135; border-radius: 12px; }
+.prism-base i, .prism-base b { width: 6px; height: 6px; position: absolute; background: #b9c6ff; box-shadow: 0 0 10px #c5bdffad; border-radius: 50%; bottom: 12px; }
+.prism-base i { left: 12px; }
+.prism-base b { right: 12px; }
+.prism-traces { position: absolute; top: 41px; right: 20px; width: 20%; height: 50%; display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 6px; opacity: .25; }
+.prism-traces i { height: 5px; display: block; border: 1px solid currentColor; border-left-width: 6px; }
+.prism-traces i:nth-child(2n) { transform: translateY(6px); }
+.prism-crosshair { position: absolute; color: #9ba3d56b; font: 13px var(--font-code); }
+.crosshair-one { left: 20px; bottom: 21px; }
+.crosshair-two { right: 20px; top: 18px; }
+@media (min-width: 851px) and (min-height: 680px) and (prefers-reduced-motion: no-preference) {
+  .journey-intro { align-self: stretch; display: flex; flex-direction: column; justify-content: center; min-height: max(520px, 64vh); }
+  .journey-intro .repo-connect { width: 100%; }
+  .journey-chapter { min-height: clamp(330px, 53vh, 490px); }
+  .evidence-journey[data-chapter="1"] #lines-title, .evidence-journey[data-chapter="2"] #commit-title { color: var(--accent); }
+}
+@media (max-width: 850px), (max-height: 679px), (prefers-reduced-motion: reduce) {
+  .journey-scene { position: static; align-self: center; }
+  .journey-guide { display: none; }
+  .journey-chapter > div { padding: 26px 10px 26px 0; }
+  .evidence-journey { row-gap: 22px; }
+}
+@media (max-width: 850px) {
+  .journey-scene { grid-area: 2 / 1; }
+  .journey-chapter { grid-column: 1; }
+  .evidence-journey .prism-viewport { height: clamp(260px, 58vw, 350px); }
+}
+@media (max-width: 530px) {
+  .evidence-journey .prism-stage { --scale: .7; top: 49%; }
+  .prism-traces { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .evidence-journey .prism-stage, .evidence-journey .prism-plane { transition: none; }
+}

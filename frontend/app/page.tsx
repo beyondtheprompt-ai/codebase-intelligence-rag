@@ -57,14 +57,63 @@ const LAYERS = [
   { label: "Commit", title: SAMPLE_COMMIT.slice(0, 7), detail: "Open the version that was indexed, even after the branch changes.", caption: "Indexed revision", lines: "Git SHA", source: 1 },
 ] as const;
 
-function EvidenceTrace() {
+function EvidenceTrace({ journey }: { journey: RefObject<HTMLElement | null> }) {
   const [active, setActive] = useState(0);
+  const viewport = useRef<HTMLDivElement>(null);
+  const manualAt = useRef<number | null>(null);
   const layer = LAYERS[active];
   const href = sourceHref(SAMPLE_REPO, SAMPLE.citations[layer.source]);
 
+  useEffect(() => {
+    const scene = viewport.current;
+    const section = journey.current;
+    if (!scene || !section) return;
+    const chapters = Array.from(section.querySelectorAll("[data-journey-step]"));
+    if (chapters.length !== 3) return;
+    // CSS receives a scalar, not a React render on every scroll event.
+    const desktop = window.matchMedia("(min-width: 851px) and (min-height: 680px)");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0;
+    const clamp = (x: number) => Math.max(0, Math.min(1, x));
+    const render = () => {
+      frame = 0;
+      if (!desktop.matches || reduced.matches) {
+        scene.style.removeProperty("--travel");
+        section.removeAttribute("data-chapter");
+        return;
+      }
+      const [top, next, final] = chapters.map(el => el.getBoundingClientRect().top);
+      const line = Math.min(window.innerHeight * 0.54, 460);
+      const start = top + Math.min(250, window.innerHeight * 0.3);
+      const travel = line < next
+        ? clamp((line - start) / Math.max(1, next - start)) * 0.5
+        : 0.5 + clamp((line - next) / Math.max(1, final - next)) * 0.5;
+      scene.style.setProperty("--travel", travel.toFixed(4));
+      const chapter = travel >= 0.86 ? 2 : travel >= 0.45 ? 1 : 0;
+      section.dataset.chapter = String(chapter);
+      if (manualAt.current === null || Math.abs(window.scrollY - manualAt.current) > 32) {
+        manualAt.current = null;
+        setActive(chapter);
+      }
+    };
+    const queue = () => { if (!frame) frame = window.requestAnimationFrame(render); };
+    render();
+    window.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", queue, { passive: true });
+    reduced.addEventListener("change", queue);
+    desktop.addEventListener("change", queue);
+    return () => {
+      window.removeEventListener("scroll", queue);
+      window.removeEventListener("resize", queue);
+      reduced.removeEventListener("change", queue);
+      desktop.removeEventListener("change", queue);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [journey]);
+
   return <figure className="prism" aria-label="Interactive 3D source preview">
-    <div className="prism-top"><span><i /> Evidence preview</span><span>Example, not your repo</span></div>
-    <div className="prism-viewport" aria-hidden="true"
+    <div className="prism-top"><span><i /> Evidence in motion</span><span>Example, not your repo</span></div>
+    <div ref={viewport} className="prism-viewport" aria-hidden="true"
       onPointerMove={(e) => {
         if (e.pointerType === "touch" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
         const rect = e.currentTarget.getBoundingClientRect();
@@ -76,12 +125,16 @@ function EvidenceTrace() {
         e.currentTarget.style.removeProperty("--pitch");
       }}>
       <div className="prism-grid" />
+      <div className="prism-crosshair crosshair-one">+</div>
+      <div className="prism-crosshair crosshair-two">+</div>
       <div className="prism-stage">
+        <div className="prism-base"><span /><i /><b /></div>
         {LAYERS.map((item, i) => <div key={item.label} className="prism-plane" data-active={i === active}
           style={{ "--slot": (i - active + LAYERS.length) % LAYERS.length } as CSSProperties}>
           <div className="prism-face">
             <div><span>0{i + 1} / {item.label}</span><span>{item.lines}</span></div>
             <strong>{item.title}</strong><small>{item.caption}</small>
+            <span className="prism-traces"><i /><i /><i /><i /></span>
             <span className="prism-glyph"><i /><i /><i /></span>
           </div><div className="prism-edge" />
         </div>)}
@@ -91,9 +144,9 @@ function EvidenceTrace() {
     <figcaption>
       <div className="prism-tabs" role="group" aria-label="Evidence layers">
         {LAYERS.map((item, i) => <button key={item.label} type="button" aria-pressed={active === i}
-          onClick={() => setActive(i)}><span>0{i + 1}</span> {item.label}</button>)}
+          onClick={() => { manualAt.current = window.scrollY; setActive(i); }}><span>0{i + 1}</span> {item.label}</button>)}
       </div>
-      <div className="prism-note"><span aria-live="polite">{layer.detail}</span>
+      <div className="prism-note"><span>{layer.detail}</span>
         {href && <a href={href} target="_blank" rel="noopener noreferrer">Source <OutArrow /></a>}
       </div>
     </figcaption>
@@ -268,6 +321,7 @@ export default function Page() {
   const [manage, setManage] = useState(false);
   const [example, setExample] = useState(false);
   const focusQuery = useRef(false);
+  const journey = useRef<HTMLElement>(null);
   const hasStarted = useRef(false);
 
   const [question, setQuestion] = useState("");
@@ -406,14 +460,33 @@ export default function Page() {
     </header>
     <main id="main-content">
       {!ready && <>
-        <section className="workspace-hero" aria-labelledby="workspace-title">
-          <div className="hero-copy">
+        <section ref={journey} className="workspace-hero evidence-journey" aria-labelledby="workspace-title">
+          <div className="hero-copy journey-intro" data-journey-step>
             <span className="eyeline">Repository workspace</span>
             <h1 id="workspace-title">Ask the repo.<br /><span>See the code.</span></h1>
             <p>Find your way through an unfamiliar codebase. Ask in plain English and jump straight to the lines behind the answer.</p>
             {repoForm}
+            <a className="journey-guide" href="#evidence-lines">Scroll to explore the evidence <span aria-hidden>↓</span></a>
           </div>
-          <EvidenceTrace />
+          <div className="journey-scene"><EvidenceTrace journey={journey} /></div>
+          <section id="evidence-lines" className="journey-chapter" data-journey-step aria-labelledby="lines-title">
+            <div>
+              <span className="chapter-index" aria-hidden>02</span>
+              <span className="eyeline">Exact lines</span>
+              <h2 id="lines-title">Skip the file hunt.</h2>
+              <p>Open the exact range the answer cites. See the code in context instead of taking a summary on trust.</p>
+              <code>prompt_builder.py<span>:79–92</span></code>
+            </div>
+          </section>
+          <section className="journey-chapter journey-final" data-journey-step aria-labelledby="commit-title">
+            <div>
+              <span className="chapter-index" aria-hidden>03</span>
+              <span className="eyeline">Pinned revision</span>
+              <h2 id="commit-title">See what the tool saw.</h2>
+              <p>A source link can point to the indexed commit, so a change to the branch won’t move the evidence.</p>
+              <a className="text-button" href="#repo-url">Back to the repository box <span aria-hidden>↑</span></a>
+            </div>
+          </section>
         </section>
         <div className="getting-started" aria-label="How it works">
           <div><span>01</span><strong>Connect</strong><p>Paste a public GitHub repo.</p></div>
