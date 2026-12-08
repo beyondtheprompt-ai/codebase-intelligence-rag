@@ -44,3 +44,6 @@
       (function_expression)
       (generator_function)
     ])) @function
+
+; Callable references only; cross-file resolution is a separate step.
+(call_expression) @call
