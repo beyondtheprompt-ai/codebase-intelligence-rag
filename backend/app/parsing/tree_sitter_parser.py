@@ -26,7 +26,7 @@ import tree_sitter_python
 import tree_sitter_typescript
 from tree_sitter import Language, Node, Parser, Query, QueryCursor, QueryError
 
-from app.parsing.parser import CodeParser, ParseError, ParseResult
+from app.parsing.parser import CallSite, CodeParser, ParseError, ParseResult
 from app.parsing.symbol_extractor import (
     ImportRef,
     Symbol,
@@ -50,6 +50,7 @@ _CAPTURE_KINDS = {
 }
 
 _IMPORT_CAPTURE = "import"
+_CALL_CAPTURE = "call"
 
 #: Nodes that wrap a definition without being one. A chunk must start at the
 #: outermost of these or it silently drops `@requires_auth` / `export default`.
@@ -188,11 +189,28 @@ class TreeSitterParser(CodeParser):
             for ref in self._build_imports(node, source_bytes)
         )
 
+        call_sites: list[CallSite] = []
+        for node in sorted(
+            captures.get(_CALL_CAPTURE, []), key=lambda n: (n.start_byte, n.end_byte)
+        ):
+            callee = node.child_by_field_name("function")
+            if callee is None or callee.is_missing or callee.has_error:
+                continue
+            end_line = node.end_point.row + int(node.end_point.column > 0)
+            call_sites.append(
+                CallSite(
+                    callee=_text(callee, source_bytes),
+                    start_line=node.start_point.row + 1,
+                    end_line=max(end_line, node.start_point.row + 1),
+                )
+            )
+
         return ParseResult(
             file_path=file_path,
             language=language,
             symbols=tuple(symbols),
             imports=imports,
+            call_sites=tuple(call_sites),
             had_errors=tree.root_node.has_error,
         )
 
