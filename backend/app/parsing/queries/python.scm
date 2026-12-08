@@ -15,3 +15,6 @@
 (class_definition) @class
 
 (function_definition) @function
+
+; Callable references only; cross-file resolution is a separate step.
+(call) @call

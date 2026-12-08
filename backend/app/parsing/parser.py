@@ -28,6 +28,19 @@ class ParseError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class CallSite:
+    """A syntactic call target, not proof of what executes at runtime.
+
+    Lines are one-based and inclusive. The callee is just its source
+    expression, without the argument list.
+    """
+
+    callee: str
+    start_line: int
+    end_line: int
+
+
+@dataclass(frozen=True)
 class ParseResult:
     """What one file yielded.
 
@@ -44,6 +57,7 @@ class ParseResult:
     had_errors: bool = False
     #: True when no grammar is available for the language at all.
     unsupported: bool = False
+    call_sites: tuple[CallSite, ...] = field(default_factory=tuple)
 
     @property
     def symbol_count(self) -> int:
@@ -54,7 +68,7 @@ class ParseResult:
 
 
 class CodeParser(ABC):
-    """Turns source text into symbols and imports."""
+    """Turns source text into symbols, imports and syntactic calls."""
 
     @property
     @abstractmethod
