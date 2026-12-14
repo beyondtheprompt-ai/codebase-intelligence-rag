@@ -15,7 +15,7 @@ export const INLINE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[Source\s+\d+(?:\s*(?:,|and)\
 /** Split the inside of a `[Source ...]` marker into its numbers. */
 export function parseSourceIds(group: string): number[] {
   return group
-    .split(/\s*(?:,|and)\s*/)
+    .split(/\s*(?:,|and)\s*/i)
     .map((part) => Number.parseInt(part, 10))
     .filter((value) => Number.isInteger(value));
 }
