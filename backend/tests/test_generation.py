@@ -136,6 +136,7 @@ def test_system_prompt_states_the_core_constraints():
         ("Both [Source 1, 2] apply.", [1, 2]),
         ("Both [Source 1 and 2] apply.", [1, 2]),
         ("lowercase [source 4] works", [4]),
+        ("[Source 4 AND 5] then [Source 1]", [4, 5, 1]),
         ("Repeated [Source 1] then [Source 1].", [1]),
         ("No markers here.", []),
         ("Not a citation: Source 9 or [Src 2].", []),
