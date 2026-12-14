@@ -60,7 +60,7 @@ def extract_cited_indices(answer: str) -> list[int]:
     """Source numbers the answer actually references, in order of appearance."""
     found: list[int] = []
     for match in _CITATION_PATTERN.finditer(answer):
-        for part in re.split(r"\s*(?:,|and)\s*", match.group(1)):
+        for part in re.split(r"\s*(?:,|and)\s*", match.group(1), flags=re.IGNORECASE):
             if part.isdigit():
                 number = int(part)
                 if number not in found:
