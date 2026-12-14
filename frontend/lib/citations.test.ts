@@ -39,6 +39,11 @@ describe("buildChipNumbers", () => {
     expect([chips.get(4), chips.get(5), chips.get(6), chips.get(7)]).toEqual([1, 2, 3, 4]);
   });
 
+  it("keeps grouped citations in order when AND is uppercase", () => {
+    const chips = buildChipNumbers("[Source 4 AND 5] then [Source 1].", 3);
+    expect([...chips]).toEqual([[4, 1], [5, 2], [1, 3]]);
+  });
+
   it("is case-insensitive and tolerates extra whitespace", () => {
     expect(buildChipNumbers("see [source  8]", 1).get(8)).toBe(1);
   });
