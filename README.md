@@ -94,6 +94,32 @@ Interactive API docs are at <http://localhost:8000/docs>.
 
 First run downloads the embedding model (~440 MB) and warms the LLM in the background.
 
+## Run the checks
+
+The backend tests use fake model providers, so they do not require Ollama, an
+embedding model download, or a running server.
+
+```bash
+# From the repository root, with Python 3.12 and Node installed.
+cd backend
+python -m venv .venv
+.venv/bin/python -m pip install -r requirements-test.txt
+.venv/bin/python scripts/check.py
+cd ../frontend
+npm ci
+npm run check
+npm run build
+```
+
+On Windows use `.venv\Scripts\python.exe` instead of `.venv/bin/python`.
+Use the full backend dependencies from the quick start to run the actual
+application or its live model and citation audit.
+
+After installing both test environments, run `git config core.hooksPath .githooks`
+from the repository root to enable the pre-commit hook. On Linux and macOS, run
+`chmod +x .githooks/pre-commit` locally as well. The hook checks the parts of
+the project you staged.
+
 ## How it works
 
 ```text

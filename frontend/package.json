@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check": "tsc --noEmit && npm test"
   },
   "dependencies": {
     "next": "^15.1.0",
