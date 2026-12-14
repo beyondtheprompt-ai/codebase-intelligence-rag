@@ -18,7 +18,12 @@ from app.database.models import IngestionStatus, Repository
 from app.generation.base import LLMError
 from app.generation.context_builder import build_context
 from app.generation.ollama_provider import get_llm_provider
-from app.generation.prompt_builder import SYSTEM_PROMPT, build_prompt, resolve_citations
+from app.generation.prompt_builder import (
+    SYSTEM_PROMPT,
+    build_prompt,
+    display_citations,
+    resolve_citations,
+)
 from app.retrieval.hybrid_search import search as hybrid_search
 from app.schemas import ChatRequest, ChatResponse, Citation
 
@@ -77,7 +82,8 @@ def chat(
         logger.error("Generation failed for %s: %s", repository_id, exc)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
-    # 4. Resolve citations, discarding any source id the model invented.
+    # 4. Remove invented markers from the answer, then resolve the surviving sources.
+    answer = display_citations(answer, context)
     citations = resolve_citations(answer, context)
 
     return ChatResponse(
