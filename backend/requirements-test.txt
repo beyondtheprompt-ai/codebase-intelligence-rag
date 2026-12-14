@@ -1,0 +1,17 @@
+# Test-only environment. The suite substitutes fake LLM and embedding providers.
+# Keep shared package versions constrained without installing model runtimes.
+-c requirements.lock
+fastapi
+pydantic
+pydantic-settings
+SQLAlchemy
+qdrant-client
+ollama
+tree-sitter
+tree-sitter-python
+tree-sitter-typescript
+pathspec
+ruff
+pytest
+pytest-asyncio
+httpx[socks]
