@@ -40,6 +40,8 @@ describing a sequence of steps."""
 
 #: Matches "[Source 3]" and also "[Source 1, 2]" / "[Source 1 and 2]".
 _CITATION_PATTERN = re.compile(r"\[Source\s+([0-9]+(?:\s*(?:,|and)\s*[0-9]+)*)\]", re.IGNORECASE)
+_CITATION_SEPARATOR = re.compile(r"\s*(?:,|and)\s*", re.IGNORECASE)
+_DISPLAY_CITATION_PATTERN = re.compile(r"([ \t]*)" + _CITATION_PATTERN.pattern, re.IGNORECASE)
 
 
 def build_prompt(context: BuiltContext) -> str:
@@ -58,14 +60,31 @@ def build_prompt(context: BuiltContext) -> str:
 
 def extract_cited_indices(answer: str) -> list[int]:
     """Source numbers the answer actually references, in order of appearance."""
-    found: list[int] = []
-    for match in _CITATION_PATTERN.finditer(answer):
-        for part in re.split(r"\s*(?:,|and)\s*", match.group(1), flags=re.IGNORECASE):
-            if part.isdigit():
-                number = int(part)
-                if number not in found:
-                    found.append(number)
-    return found
+    return list(dict.fromkeys(
+        int(part)
+        for match in _CITATION_PATTERN.finditer(answer)
+        for part in _CITATION_SEPARATOR.split(match.group(1))
+    ))
+
+
+def display_citations(answer: str, context: BuiltContext) -> str:
+    """Keep rendered markers aligned with the resolved source list.
+
+    Leaving an unknown marker before a valid one shifts the frontend's numbering.
+    A marker with no matching source must not attach itself to a fallback citation.
+    """
+    def replace(match: re.Match[str]) -> str:
+        source_ids = [int(part) for part in _CITATION_SEPARATOR.split(match.group(2))]
+        valid = list(dict.fromkeys(
+            index for index in source_ids if context.source_by_index(index) is not None
+        ))
+        if not valid:
+            return ""
+        if valid == source_ids and not any(char in match.group(0) for char in "\r\n"):
+            return match.group(0)
+        return f"{match.group(1)}[Source {', '.join(map(str, valid))}]"
+
+    return _DISPLAY_CITATION_PATTERN.sub(replace, answer)
 
 
 def resolve_citations(answer: str, context: BuiltContext) -> list[dict]:
