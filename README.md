@@ -65,9 +65,15 @@ tokenizer. Phases 4–10 are quality, evidence and hardening on a system that al
 Verified on [`psf/requests`](https://github.com/psf/requests): **63 files → 991 semantic
 chunks**, 89% carrying a real symbol or documentation section. Asked where `HTTPAdapter`,
 `resolve_redirects`, `cookiejar_from_dict` or `prepare_request` are implemented, it returns
-each definition at rank 1. **396 tests, ~3s.**
+each definition at rank 1.
 
 See [ROADMAP.md](ROADMAP.md) for the step-by-step plan, current position, and known gaps.
+
+## Start here
+
+- [30-second recorded demo](https://www.linkedin.com/feed/update/urn:li:activity:7535068592782987265/): trace `requests.api.get` to the source. The 3D view shown is [in review](https://github.com/beyondtheprompt-ai/codebase-intelligence-rag/pull/3); it shows static analysis, not runtime execution.
+- [Run and verify locally](#quick-start), or start with the [model-free checks](#run-the-checks).
+- [Passing GitHub Actions run](https://github.com/beyondtheprompt-ai/codebase-intelligence-rag/actions/runs/49508634252): backend lint and tests, plus frontend types, tests, and build. This run did not evaluate a live model.
 
 ## Quick start
 
@@ -167,7 +173,7 @@ backend/app/
   embeddings/   EmbeddingProvider       retrieval/  VectorStore + search
   generation/   LLMProvider, prompts    chunking/   semantic code chunks
   parsing/      tree-sitter parser      graph/      code graph (Phase 5)
-backend/tests/  396 tests + deterministic Python and TypeScript fixtures
+backend/tests/  Model-free tests and deterministic Python and TypeScript fixtures
 frontend/       Next.js client
 ```
 
@@ -205,7 +211,7 @@ visible in the repository rather than hidden by it:
   numbers), what closing out a phase requires.
 - **[ROADMAP.md](ROADMAP.md)** gates every phase behind a definition of done. Phase N+1 does
   not begin until Phase N's DoD passes.
-- Verification is mechanical, not vibes: 377 tests, `ruff`, and a pre-commit hook running both.
+- Verification uses the [model-free checks](#run-the-checks), Ruff, and a pre-commit hook.
 
 The hard part was never typing the code. It was diagnosing why the answers were wrong — the
 redirect bug above — and recognising that the fix was structural rather than a better prompt.
