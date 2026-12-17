@@ -91,8 +91,7 @@ def resolve_citations(answer: str, context: BuiltContext) -> list[dict]:
     """Map cited source numbers back to real chunks, dropping invented ones.
 
     Falls back to the top retrieved source when the model cited nothing at all,
-    so an answer is never presented as entirely unsourced - the fallback is
-    marked so it is not mistaken for something the model claimed.
+    as related context, not as evidence referenced by the answer.
     """
     citations: list[dict] = []
     for index in extract_cited_indices(answer):
@@ -107,6 +106,7 @@ def resolve_citations(answer: str, context: BuiltContext) -> list[dict]:
                 "end_line": result.end_line,
                 "symbol": result.symbol,
                 "commit_hash": result.commit_hash,
+                "provenance": "cited",
             }
         )
 
@@ -119,6 +119,7 @@ def resolve_citations(answer: str, context: BuiltContext) -> list[dict]:
                 "end_line": top.end_line,
                 "symbol": top.symbol,
                 "commit_hash": top.commit_hash,
+                "provenance": "retrieved_context",
             }
         )
     return citations

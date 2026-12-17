@@ -157,7 +157,7 @@ def test_valid_citation_resolves_to_the_exact_chunk():
 
     assert citations == [
         {"file": "pkg/mod2.py", "start_line": 20, "end_line": 29,
-         "symbol": "func2", "commit_hash": "abc123"}
+         "symbol": "func2", "commit_hash": "abc123", "provenance": "cited"}
     ]
 
 
@@ -177,7 +177,10 @@ def test_all_invented_citations_fall_back_to_the_top_source():
 
 def test_uncited_answer_falls_back_to_the_top_source():
     context = build_context("q", "r", [make_result(1), make_result(2)])
-    assert [c["file"] for c in resolve_citations("A bare answer.", context)] == ["pkg/mod1.py"]
+    citations = resolve_citations("A bare answer.", context)
+    assert [(c["file"], c["provenance"]) for c in citations] == [
+        ("pkg/mod1.py", "retrieved_context")
+    ]
 
 
 def test_no_sources_means_no_citations():
