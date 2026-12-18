@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 import logging
+import subprocess
+from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.navigation import indexed_revision
+from app.config import get_settings
 from app.database.connection import get_session
 from app.database.models import IngestionJob, IngestionStatus, Repository
 from app.ingestion.pipeline import new_job_id, purge_repository, run_ingestion
-from app.ingestion.repository_loader import RepositoryLoadError, parse_repository_url
+from app.ingestion.repository_loader import (
+    RepositoryLoadError,
+    parse_repository_url,
+    resolve_within,
+)
 from app.retrieval.hybrid_search import search as hybrid_search
 from app.retrieval.qdrant_store import get_vector_store
 from app.schemas import (
@@ -198,3 +207,30 @@ def search_repository(
             for hit in hits
         ],
     )
+
+
+@router.get("/{repository_id}/navigation")
+def navigate_repository(
+    repository_id: str,
+    symbol: str = Query(min_length=1, max_length=240),
+    mode: Literal["trace", "impact"] = "trace",
+    session: Session = Depends(get_session),
+) -> dict:
+    """Inspect Python call sites from the same commit used for answer citations."""
+    repository = _get_or_404(session, repository_id)
+    if not symbol.strip():
+        raise HTTPException(422, "Enter a function or method name.")
+    if repository.status != IngestionStatus.READY.value:
+        raise HTTPException(409, "Index this repository before exploring call paths.")
+    if not repository.local_path or not repository.commit_hash:
+        raise HTTPException(409, "Re-index this repository to restore its source snapshot.")
+    try:
+        root = resolve_within(Path(repository.local_path), get_settings().repos_dir)
+        if root == get_settings().repos_dir.resolve() or not (root / ".git").is_dir():
+            raise ValueError("No indexed clone")
+        index = indexed_revision(str(root), repository.commit_hash)
+    except (OSError, ValueError, subprocess.SubprocessError, RepositoryLoadError) as exc:
+        message = "Could not read the indexed Git revision. Re-index and retry."
+        raise HTTPException(409, message) from exc
+    return {"commit_hash": repository.commit_hash, "language": "Python", "mode": mode,
+            **index.explore(symbol.strip(), mode)}
