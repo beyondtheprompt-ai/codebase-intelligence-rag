@@ -7,7 +7,7 @@ is where the two failures CLAUDE.md names as most likely both live: off-by-one
 line offsets, and source ids the model invented.
 
 So this ingests a real repository, asks it questions, and then goes back to the
-files on disk and checks that every citation's range exists and is sane.
+indexed Git revision and checks that every citation matches it and has a valid range.
 
 Run:
     cd backend
@@ -25,6 +25,7 @@ never stops the rest, exit code 1 if any failed.
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 import traceback
 from pathlib import Path
@@ -88,8 +89,19 @@ def check(name: str, fn) -> object | None:
 # ---------------------------------------------------------------------------
 # Citation verification - the actual subject of this script
 # ---------------------------------------------------------------------------
-def audit_citations(clone: Path, citations: list[dict]) -> tuple[list[str], list[str]]:
-    """Check every citation against the source on disk.
+def _git_bytes(clone: Path, *args: str) -> bytes:
+    return subprocess.run(
+        ["git", "-C", str(clone), *args],
+        check=True,
+        capture_output=True,
+        timeout=10,
+    ).stdout
+
+
+def audit_citations(
+    clone: Path, citations: list[dict], *, indexed_commit: str
+) -> tuple[list[str], list[str]]:
+    """Check every citation against the commit verified by the clone check.
 
     Returns (hard failures, soft warnings). A missing file or an out-of-range
     line span is a defect. A symbol name absent from its own span is only a
@@ -106,15 +118,18 @@ def audit_citations(clone: Path, citations: list[dict]) -> tuple[list[str], list
         symbol = citation.get("symbol")
         where = f"{file_path}:{start}-{end}"
 
-        target = clone / file_path
-        if not target.is_file():
-            failures.append(f"{where} - file does not exist in the clone")
+        cited_commit = citation.get("commit_hash")
+        if not cited_commit or cited_commit != indexed_commit:
+            failures.append(
+                f"{where} - citation commit {cited_commit!r} does not match "
+                f"indexed commit {indexed_commit}"
+            )
             continue
-
         try:
-            lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError as exc:
-            failures.append(f"{where} - unreadable: {exc}")
+            blob = _git_bytes(clone, "cat-file", "blob", f"{indexed_commit}:{file_path}")
+            lines = blob.decode("utf-8", errors="replace").splitlines()
+        except (OSError, subprocess.SubprocessError) as exc:
+            failures.append(f"{where} - cannot read the indexed blob ({type(exc).__name__})")
             continue
 
         if start < 1 or end < start:
@@ -133,7 +148,9 @@ def audit_citations(clone: Path, citations: list[dict]) -> tuple[list[str], list
     return failures, warnings
 
 
-def ask_and_audit(repository: Repository, clone: Path, question: str) -> str:
+def ask_and_audit(
+    repository: Repository, clone: Path, question: str, *, indexed_commit: str
+) -> str:
     """Retrieve, generate, resolve citations, then verify them. Mirrors chat.py."""
     results = hybrid_search(
         question, repository_id=repository.id, limit=settings.top_k
@@ -150,7 +167,7 @@ def ask_and_audit(repository: Repository, clone: Path, question: str) -> str:
             f"answer carries no citations (retrieved {len(context.sources)} sources)"
         )
 
-    failures, warnings = audit_citations(clone, citations)
+    failures, warnings = audit_citations(clone, citations, indexed_commit=indexed_commit)
     for warning in warnings:
         print(f"      warn: {warning}")
     if failures:
@@ -202,10 +219,12 @@ def main() -> int:
             return _summarise()
 
         clone = settings.repos_dir / repository.id
-        check(
+        indexed_commit = check(
             "Clone is on disk at the indexed commit",
             lambda: _assert_clone(clone, repository),
         )
+        if not isinstance(indexed_commit, str):
+            return _summarise()
 
         questions = list(QUESTIONS)
         for key, extra in REPO_QUESTIONS.items():
@@ -215,7 +234,9 @@ def main() -> int:
         for question in questions:
             check(
                 f"Citations resolve: {question!r}",
-                lambda q=question: ask_and_audit(repository, clone, q),
+                lambda q=question: ask_and_audit(
+                    repository, clone, q, indexed_commit=indexed_commit
+                ),
             )
     finally:
         session.close()
@@ -255,7 +276,12 @@ def _ingest(session, repository: Repository) -> str:
 def _assert_clone(clone: Path, repository: Repository) -> str:
     if not clone.is_dir():
         raise AssertionError(f"no clone at {clone}")
-    return f"{clone.name} @ {repository.commit_hash}"
+    head = _git_bytes(clone, "rev-parse", "--verify", "HEAD").decode("ascii").strip()
+    if not repository.commit_hash or head != repository.commit_hash:
+        raise AssertionError(
+            f"clone HEAD {head} does not match indexed commit {repository.commit_hash!r}"
+        )
+    return head
 
 
 def _summarise() -> int:
