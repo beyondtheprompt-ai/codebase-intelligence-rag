@@ -119,12 +119,37 @@ npm run build
 
 On Windows use `.venv\Scripts\python.exe` instead of `.venv/bin/python`.
 Use the full backend dependencies from the quick start to run the actual
-application or its live model and citation audit.
+application or the [live citation audit](#run-the-live-citation-audit).
 
 After installing both test environments, run `git config core.hooksPath .githooks`
 from the repository root to enable the pre-commit hook. On Linux and macOS, run
 `chmod +x .githooks/pre-commit` locally as well. The hook checks the parts of
 the project you staged.
+
+### Run the live citation audit
+
+Use a fresh Concordance checkout with the default local storage settings, so
+the audit's reindex does not replace an index you want to keep. Install
+`backend/requirements.txt` as in the quick start. Keep Ollama running with the
+configured model pulled, but leave Concordance's API stopped: embedded Qdrant
+can only be opened by one process at a time.
+
+From `backend/`:
+
+```bash
+.venv/bin/python scripts/citation_audit.py
+```
+
+On Windows use `.venv\Scripts\python.exe scripts/citation_audit.py`. The audit
+indexes [psf/requests](https://github.com/psf/requests) by default; to try another
+public GitHub repository, pass its URL as the first argument.
+
+Check the summary for the indexed Git commit and each question's result. The
+script fails if an answer has no resolved citations, if a citation points to a
+different commit, or if its file or line range cannot be read at that commit.
+A symbol missing from an otherwise valid span is a warning, not a failure.
+A pass verifies that citations resolve; it does not prove that they support
+every claim in the answer.
 
 ## How it works
 
