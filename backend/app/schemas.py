@@ -79,6 +79,12 @@ class Citation(BaseModel):
     commit_hash: str | None = None
 
 
+class ChatCitation(Citation):
+    """A source cited by the model, or provided as uncited context."""
+
+    provenance: Literal["cited", "retrieved_context"]
+
+
 class SearchHit(Citation):
     chunk_id: str
     score: float
@@ -106,7 +112,7 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     answer: str
-    citations: list[Citation]
+    citations: list[ChatCitation]
     repository_id: str
     model: str
     #: How many retrieved chunks were put in front of the model.

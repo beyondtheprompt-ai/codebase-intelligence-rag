@@ -25,7 +25,7 @@ from app.generation.prompt_builder import (
     resolve_citations,
 )
 from app.retrieval.hybrid_search import search as hybrid_search
-from app.schemas import ChatRequest, ChatResponse, Citation
+from app.schemas import ChatCitation, ChatRequest, ChatResponse
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -88,7 +88,7 @@ def chat(
 
     return ChatResponse(
         answer=answer,
-        citations=[Citation(**citation) for citation in citations],
+        citations=[ChatCitation(**citation) for citation in citations],
         repository_id=repository_id,
         model=llm.model_name,
         sources_considered=len(context.sources),

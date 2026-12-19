@@ -204,17 +204,22 @@ def test_chat_sends_the_system_prompt_and_the_evidence(api, fake_embedder, fake_
 
 
 @pytest.mark.parametrize(
-    ("answer", "expected"),
+    ("answer", "expected", "provenance"),
     [
-        ("Unverified [Source 42]. Verified [Source 1].", "Unverified. Verified [Source 1]."),
-        ("Combined [Source 42 AND 1] works.", "Combined [Source 1] works."),
-        ("Unverified [Source 42].", "Unverified."),
-        ("Only [Source 1].", "Only [Source 1]."),
-        ("Multi-line [Source\n 1] works.", "Multi-line [Source 1] works."),
+        (
+            "Unverified [Source 42]. Verified [Source 1].",
+            "Unverified. Verified [Source 1].",
+            "cited",
+        ),
+        ("Combined [Source 42 AND 1] works.", "Combined [Source 1] works.", "cited"),
+        ("Unverified [Source 42].", "Unverified.", "retrieved_context"),
+        ("Uncited answer.", "Uncited answer.", "retrieved_context"),
+        ("Only [Source 1].", "Only [Source 1].", "cited"),
+        ("Multi-line [Source\n 1] works.", "Multi-line [Source 1] works.", "cited"),
     ],
 )
 def test_chat_omits_invented_markers_without_shifting_valid_citations(
-    api, fake_embedder, fake_llm, answer, expected
+    api, fake_embedder, fake_llm, answer, expected, provenance
 ):
     """A bogus marker must not inherit a valid source chip or the fallback source."""
     fake_llm.answer = answer
@@ -223,7 +228,10 @@ def test_chat_omits_invented_markers_without_shifting_valid_citations(
 
     assert body["answer"] == expected
     assert len(body["citations"]) == 1
-    assert body["citations"][0]["file"] == "auth/service.py"
+    citation = body["citations"][0]
+    assert citation["file"] == "auth/service.py"
+    assert citation["commit_hash"] == "abc123"
+    assert citation["provenance"] == provenance
 
 
 def test_chat_history_is_accepted_and_ignored(api, fake_embedder):
