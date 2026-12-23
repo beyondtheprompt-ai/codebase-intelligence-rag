@@ -6,11 +6,9 @@ Step-by-step build plan, Phase 0 → Phase 10. Each step is roughly one commit. 
 - **Rules and contracts** → [CLAUDE.md](CLAUDE.md)
 - **Full detail on any subsystem** → [codebase_intelligence_rag_project_spec.md](codebase_intelligence_rag_project_spec.md)
 
-**Current position: Phase 0 COMPLETE · ✅ Phase 1 COMPLETE (11 of 11). ▶ Phase 2 next.**
+**Current position on `main`: Phases 0–4 complete (33 of 67 steps, 49%). The MVP is complete; Phase 5 is in progress.**
 
-Next action: step 2.1. **Do not start Phase 2 work until you have read the boxed note under
-the Phase 2 DoD** — step 1.9 produced a concrete, reproducible failure that explains exactly
-why this phase exists.
+Next action: review the graph-store foundation in [draft PR #2](https://github.com/beyondtheprompt-ai/codebase-intelligence-rag/pull/2) and the dependent call-site work in [draft PR #4](https://github.com/beyondtheprompt-ai/codebase-intelligence-rag/pull/4). Neither is shipped on `main` as of this update. See the Phase 5 resume note below before extending the graph. The Phase 4 reranker remains disabled by default; the graph phase is not complete.
 
 **Phase 1 DoD: MET.** A GitHub URL is registered, ingested with live progress, searched,
 asked a natural-language question, and answered with `file:line` citations that resolve to
@@ -19,9 +17,9 @@ chunks, 120s. Guarded by 231 tests in 2.8s.
 
 ---
 
-## Project health — audited 2026-08-29
+## Historical project health — Phase 1 audit, 2026-08-29
 
-Re-run these four before trusting anything below; they are the whole health check.
+The results and milestone counts in this section describe the Phase 1 snapshot, not the current status. For the current model-free checks, see [the README](README.md#run-the-checks) and [repository workflow runs](https://github.com/beyondtheprompt-ai/codebase-intelligence-rag/actions). A passing model-free workflow does not establish live-model behaviour.
 
 | Check | Command | Expected |
 |---|---|---|
@@ -30,16 +28,16 @@ Re-run these four before trusting anything below; they are the whole health chec
 | Frontend types | `cd frontend && npx tsc --noEmit` | silent |
 | Frontend build | `npm run build` | passes |
 
-**Verdict: no defects in application logic.** No TODO/FIXME/HACK anywhere in source, working
+**Verdict at the time of that audit: no defects found in application logic.** No TODO/FIXME/HACK anywhere in source, working
 tree clean, 80 files tracked over 16 commits. What is thin is the scaffolding *around* the
 code, itemised below.
 
-**Progress: 18 of 67 steps (27%).** Phases 0 and 1 complete; step 3.1 retired early by the
+**Progress at the Phase 1 audit: 18 of 67 steps (27%).** Phases 0 and 1 complete; step 3.1 retired early by the
 Phase 0 spike.
 
-**MVP: 8 of 12 (spec §36).** Missing items 4, 5, 8, 9 — parsing, semantic chunking, lexical
+**MVP at the Phase 1 audit: 8 of 12 (spec §36).** Missing items 4, 5, 8, 9 — parsing, semantic chunking, lexical
 search, hybrid retrieval — which are exactly Phases 2 and 3. Finishing Phase 3 completes the
-MVP. Do not describe the MVP as delivered before then.
+MVP. Do not describe the MVP as delivered before then. Phase 3 subsequently completed the MVP (see the progress log).
 
 ### Housekeeping backlog
 
@@ -74,7 +72,7 @@ Found by the 2026-08-29 audit. **H1–H7 cleared 2026-08-29** — `ruff check` n
       workflow would be a file that never runs. [`.githooks/pre-commit`](.githooks/pre-commit)
       gives the same guarantee locally — ruff + pytest whenever backend Python is staged, skipped
       otherwise so it costs nothing on doc commits. Enable with
-      `git config core.hooksPath .githooks`; bypass with `--no-verify`. Revisit if a remote is added.
+      `git config core.hooksPath .githooks`; bypass with `--no-verify`. After that audit, [PR #7](https://github.com/beyondtheprompt-ai/codebase-intelligence-rag/pull/7) added GitHub Actions checks for pull requests.
 - [x] **H10. `requirements.txt` is unpinned.** [`requirements.lock`](backend/requirements.lock)
       records the 76 packages known to work; `requirements.txt` keeps the human-readable intent and
       the constraints behind it. **Regenerate with
