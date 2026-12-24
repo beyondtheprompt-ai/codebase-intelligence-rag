@@ -125,6 +125,38 @@ def test_file_cap_reports_truncation_rather_than_silently_capping(tmp_path):
     assert "TRUNCATED" in result.summary()
 
 
+def test_exact_file_cap_with_only_filtered_files_left_is_complete(tmp_path):
+    """A skipped file must not make a complete source index look partial."""
+    (tmp_path / "a.py").write_text("a = 1")
+    (tmp_path / "b.png").write_bytes(b"\x89PNG")
+    (tmp_path / "c.py").write_bytes(b"\x00")
+    (tmp_path / "d.py").write_text("x" * 2048)
+    (tmp_path / "z.min.js").write_text("generated")
+
+    result = discover_files(tmp_path, max_files=1, max_file_size_kb=1)
+
+    assert [i.path.as_posix() for i in result.files] == ["a.py"]
+    assert result.truncated is False
+    assert result.skipped_unsupported == 1
+    assert result.skipped_binary == 1
+    assert result.skipped_too_large == 1
+    assert result.skipped_generated == 1
+
+
+def test_file_cap_is_truncated_when_another_eligible_file_is_found(tmp_path):
+    """Noise after the cap must not hide another indexable source file."""
+    (tmp_path / "a.py").write_text("a = 1")
+    (tmp_path / "b.png").write_bytes(b"\x89PNG")
+    (tmp_path / "nested").mkdir()
+    (tmp_path / "nested" / "c.py").write_text("c = 1")
+
+    result = discover_files(tmp_path, max_files=1)
+
+    assert [i.path.as_posix() for i in result.files] == ["a.py"]
+    assert result.truncated is True
+    assert result.skipped_unsupported == 1
+
+
 def test_uncapped_run_is_not_marked_truncated(tiny_repo):
     assert discover_files(tiny_repo).truncated is False
 

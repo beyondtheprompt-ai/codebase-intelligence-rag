@@ -189,10 +189,6 @@ def discover_files(
         dirnames[:] = kept_dirs  # in-place assignment is how os.walk prunes
 
         for name in sorted(filenames):
-            if result.file_count >= file_limit:
-                result.truncated = True
-                return result
-
             absolute = current / name
             relative = absolute.relative_to(root)
 
@@ -224,6 +220,12 @@ def discover_files(
             if is_binary(absolute):
                 result.skipped_binary += 1
                 continue
+
+            # The cap truncates discovery only when an eligible file is omitted.
+            # Continue past filtered files, but stop at the first eligible overflow.
+            if result.file_count >= file_limit:
+                result.truncated = True
+                return result
 
             result.files.append(
                 DiscoveredFile(path=relative, size_bytes=size_bytes, language=language)
