@@ -109,6 +109,23 @@ def test_invalid_urls_are_rejected(api, url):
     assert api.post("/repositories", json={"url": url}).status_code == 422
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://[github.com/a/b",
+        "https://github.com：443/a/b",
+        "https://github.com:abc/a/b",
+        "https://github.com:65536/a/b",
+        "https://github.com:8443/a/b",
+    ],
+)
+def test_invalid_authorities_return_422_without_registering_repository(api, url):
+    """A bad pasted URL must not produce an internal error or register a different target."""
+    response = api.post("/repositories", json={"url": url})
+    assert response.status_code == 422
+    assert api.get("/repositories").json() == []
+
+
 def test_missing_repository_returns_404(api):
     assert api.get("/repositories/nope").status_code == 404
 
