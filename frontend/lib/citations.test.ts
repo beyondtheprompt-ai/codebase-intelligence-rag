@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { buildChipNumbers, parseSourceIds } from "./citations";
+import { buildChipNumbers, parseSourceIds, tokenizeInline } from "./citations";
 
 describe("buildChipNumbers", () => {
   it("numbers sources in order of first mention, not by source id", () => {
@@ -69,5 +69,41 @@ describe("parseSourceIds", () => {
 
   it("keeps duplicates so the caller decides how to collapse them", () => {
     expect(parseSourceIds("2, 2")).toEqual([2, 2]);
+  });
+});
+
+describe("tokenizeInline", () => {
+  it("exposes citations inside bold spans in reading order", () => {
+    expect(tokenizeInline("**Returns the record [Source 7]**. Then see [Source 3].")).toEqual([
+      { kind: "bold", children: [
+        { kind: "text", text: "Returns the record " },
+        { kind: "source", ids: [7] },
+      ] },
+      { kind: "text", text: ". Then see " },
+      { kind: "source", ids: [3] },
+      { kind: "text", text: "." },
+    ]);
+  });
+
+  it("preserves grouped and repeated source ids within bold", () => {
+    expect(tokenizeInline("[Source 7] **Repeat [Source 7 and 9]**")).toEqual([
+      { kind: "source", ids: [7] },
+      { kind: "text", text: " " },
+      { kind: "bold", children: [
+        { kind: "text", text: "Repeat " },
+        { kind: "source", ids: [7, 9] },
+      ] },
+    ]);
+  });
+
+  it("leaves inline code literal, including inside bold", () => {
+    expect(tokenizeInline("`[Source 7]` **Use `[Source 3]`**")).toEqual([
+      { kind: "code", text: "[Source 7]" },
+      { kind: "text", text: " " },
+      { kind: "bold", children: [
+        { kind: "text", text: "Use " },
+        { kind: "code", text: "[Source 3]" },
+      ] },
+    ]);
   });
 });
