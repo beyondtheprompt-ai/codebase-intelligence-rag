@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 
-import { INLINE, buildChipNumbers, parseSourceIds } from "@/lib/citations";
+import { buildChipNumbers, tokenizeInline, type InlineToken } from "@/lib/citations";
 
 /**
  * Renders answer prose and turns `[Source N]` into the amber superscript
@@ -17,33 +17,30 @@ import { INLINE, buildChipNumbers, parseSourceIds } from "@/lib/citations";
  * concern; leaving raw asterisks on screen just looks broken.
  */
 
-function renderInline(text: string, chips: Map<number, number>, keyPrefix: string): ReactNode[] {
-  return text.split(INLINE).map((piece, index) => {
+function renderInline(tokens: InlineToken[], chips: Map<number, number>, keyPrefix: string): ReactNode[] {
+  return tokens.map((token, index) => {
     const key = `${keyPrefix}-${index}`;
-    if (!piece) return null;
-
-    if (piece.startsWith("**") && piece.endsWith("**")) {
+    if (token.kind === "bold") {
       return (
         <strong key={key} className="font-semibold">
-          {piece.slice(2, -2)}
+          {renderInline(token.children, chips, key)}
         </strong>
       );
     }
 
-    if (piece.startsWith("`") && piece.endsWith("`")) {
+    if (token.kind === "code") {
       return (
         <code
           key={key}
           className="rounded-sm bg-graphite/[0.055] px-1 py-0.5 font-code text-[0.85em]"
         >
-          {piece.slice(1, -1)}
+          {token.text}
         </code>
       );
     }
 
-    const reference = /^\[Source\s+([\d\s,and]+)\]$/i.exec(piece);
-    if (reference) {
-      const numbers = parseSourceIds(reference[1])
+    if (token.kind === "source") {
+      const numbers = token.ids
         .map((value) => chips.get(value))
         .filter((value): value is number => value !== undefined);
 
@@ -60,7 +57,7 @@ function renderInline(text: string, chips: Map<number, number>, keyPrefix: strin
       );
     }
 
-    return <Fragment key={key}>{piece}</Fragment>;
+    return <Fragment key={key}>{token.text}</Fragment>;
   });
 }
 
@@ -75,7 +72,7 @@ export function Answer({ answer, citationCount }: { answer: string; citationCoun
           {block.split("\n").map((line, lineIndex) => (
             <Fragment key={lineIndex}>
               {lineIndex > 0 ? <br /> : null}
-              {renderInline(line, chips, `${blockIndex}-${lineIndex}`)}
+              {renderInline(tokenizeInline(line), chips, `${blockIndex}-${lineIndex}`)}
             </Fragment>
           ))}
         </p>
