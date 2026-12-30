@@ -71,13 +71,21 @@ def parse_repository_url(raw: str) -> RepositorySource:
     if "://" not in candidate:
         candidate = f"https://{candidate}"
 
-    parsed = urlparse(candidate)
+    try:
+        parsed = urlparse(candidate)
+        # Accessing port validates the authority; urlparse alone accepts invalid
+        # port text. Do not let malformed input escape as an internal API error.
+        port = parsed.port
+    except ValueError as exc:
+        raise RepositoryLoadError("Malformed repository URL authority.") from exc
 
     if parsed.scheme != "https":
         raise RepositoryLoadError(
             f"Only https:// URLs are supported, got {parsed.scheme!r}. "
             "git://, ssh:// and file:// are rejected deliberately."
         )
+    if port not in {None, 443}:
+        raise RepositoryLoadError("Only the default HTTPS port is supported.")
     if parsed.username or parsed.password:
         raise RepositoryLoadError("Credentials embedded in the URL are not accepted.")
 

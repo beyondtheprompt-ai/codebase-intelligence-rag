@@ -22,6 +22,7 @@ from app.ingestion.repository_loader import (
         "https://github.com/psf/requests.git",
         "https://github.com/psf/requests/",
         "https://www.github.com/psf/requests",
+        "https://github.com:443/psf/requests",
         "github.com/psf/requests",  # scheme-less shorthand
     ],
 )
@@ -41,6 +42,11 @@ def test_accepted_url_forms_normalise_identically(raw):
         ("https://user:token@github.com/a/b", "embedded credentials are rejected"),
         ("https://gitlab.com/a/b", "v1 is GitHub only"),
         ("https://evil.example/a/b", "arbitrary hosts are rejected"),
+        ("https://[github.com/a/b", "unmatched authority bracket"),
+        ("https://github.com：443/a/b", "invalid Unicode authority separator"),
+        ("https://github.com:abc/a/b", "non-numeric port"),
+        ("https://github.com:65536/a/b", "out-of-range port"),
+        ("https://github.com:8443/a/b", "non-default HTTPS port"),
         ("https://github.com/onlyone", "owner/repo is required"),
         ("https://github.com/a/b/c/d", "deep paths are rejected"),
         ("", "empty is rejected"),
