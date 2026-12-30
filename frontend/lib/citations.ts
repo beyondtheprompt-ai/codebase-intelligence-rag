@@ -20,6 +20,31 @@ export function parseSourceIds(group: string): number[] {
     .filter((value) => Number.isInteger(value));
 }
 
+/** Tokens for the deliberately small set of inline styles supported by Answer. */
+export type InlineToken =
+  | { kind: "text" | "code"; text: string }
+  | { kind: "bold"; children: InlineToken[] }
+  | { kind: "source"; ids: number[] };
+
+/** Parse the contents of bold spans, but never interpret markers inside code. */
+export function tokenizeInline(text: string): InlineToken[] {
+  const tokens: InlineToken[] = [];
+  for (const piece of text.split(INLINE)) {
+    if (!piece) continue;
+    if (piece.startsWith("**") && piece.endsWith("**")) {
+      tokens.push({ kind: "bold", children: tokenizeInline(piece.slice(2, -2)) });
+    } else if (piece.startsWith("`") && piece.endsWith("`")) {
+      tokens.push({ kind: "code", text: piece.slice(1, -1) });
+    } else {
+      const reference = /^\[Source\s+([\d\s,and]+)\]$/i.exec(piece);
+      tokens.push(reference
+        ? { kind: "source", ids: parseSourceIds(reference[1]) }
+        : { kind: "text", text: piece });
+    }
+  }
+  return tokens;
+}
+
 /**
  * Map each source id to its chip number, in order of first mention.
  *
