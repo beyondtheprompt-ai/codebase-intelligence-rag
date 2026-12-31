@@ -6,7 +6,7 @@ Step-by-step build plan, Phase 0 → Phase 10. Each step is roughly one commit. 
 - **Rules and contracts** → [CLAUDE.md](CLAUDE.md)
 - **Full detail on any subsystem** → [codebase_intelligence_rag_project_spec.md](codebase_intelligence_rag_project_spec.md)
 
-**Current position on `main`: Phases 0–4 complete (33 of 67 steps, 49%). The MVP is complete; Phase 5 is in progress.**
+**Current position on `main`: Phases 0–4 complete (33 of the original 67 steps). The MVP is complete; Phase 5 is in progress, with the added parse-result step 5.0 complete.**
 
 Next action: review the graph-store foundation in [draft PR #2](https://github.com/beyondtheprompt-ai/codebase-intelligence-rag/pull/2) and the dependent call-site work in [draft PR #4](https://github.com/beyondtheprompt-ai/codebase-intelligence-rag/pull/4). Neither is shipped on `main` as of this update. See the Phase 5 resume note below before extending the graph. The Phase 4 reranker remains disabled by default; the graph phase is not complete.
 
