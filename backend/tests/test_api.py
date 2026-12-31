@@ -253,7 +253,8 @@ def test_chat_history_is_accepted_and_ignored(api, fake_embedder):
     assert response.status_code == 200
 
 
-def test_chat_on_an_empty_index_says_it_has_no_evidence(api, fake_embedder):
+def test_chat_on_an_empty_index_says_it_has_no_evidence(api, fake_embedder, fake_llm):
+    """No retrieval hits do not establish that the entire repository lacks relevant code."""
     client_repo = seed_ready_repository(api, fake_embedder, repository_id="repo_empty")
     api.store.delete_repository(client_repo)
 
@@ -261,6 +262,8 @@ def test_chat_on_an_empty_index_says_it_has_no_evidence(api, fake_embedder):
     assert body["citations"] == []
     assert body["sources_considered"] == 0
     assert "could not find" in body["answer"].lower()
+    assert "indexed code" in body["answer"].lower()
+    assert fake_llm.prompts == []
 
 
 def test_chat_is_refused_until_the_repository_is_ready(api):

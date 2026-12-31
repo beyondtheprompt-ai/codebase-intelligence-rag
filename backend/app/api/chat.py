@@ -33,9 +33,9 @@ settings = get_settings()
 router = APIRouter(prefix="/repositories", tags=["chat"])
 
 _NO_EVIDENCE = (
-    "I could not find any code in this repository relevant to that question, so "
-    "there is nothing I can answer from. Try naming a specific file, function, "
-    "or class you are interested in."
+    "I could not find relevant indexed code for that question. This does not "
+    "establish that the repository lacks such code. Try naming a specific "
+    "file, function, or class you are interested in."
 )
 
 
