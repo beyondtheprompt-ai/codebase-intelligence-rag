@@ -263,6 +263,7 @@ def test_chat_on_an_empty_index_says_it_has_no_evidence(api, fake_embedder, fake
     assert body["sources_considered"] == 0
     assert "could not find" in body["answer"].lower()
     assert "indexed code" in body["answer"].lower()
+    assert "This does not establish that the repository lacks such code." in body["answer"]
     assert fake_llm.prompts == []
 
 
