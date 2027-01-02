@@ -35,11 +35,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import get_settings  # noqa: E402
 from app.database.connection import SessionLocal, init_db  # noqa: E402
 from app.database.models import IngestionStatus, Repository  # noqa: E402
-from app.generation.context_builder import build_context  # noqa: E402
+from app.generation.context_builder import BuiltContext, build_context  # noqa: E402
 from app.generation.ollama_provider import get_llm_provider  # noqa: E402
 from app.generation.prompt_builder import (  # noqa: E402
     SYSTEM_PROMPT,
     build_prompt,
+    extract_cited_indices,
     resolve_citations,
 )
 from app.ingestion.pipeline import new_job_id, run_ingestion  # noqa: E402
@@ -148,6 +149,19 @@ def audit_citations(
     return failures, warnings
 
 
+def resolve_audit_citations(answer: str, context: BuiltContext) -> list[dict]:
+    """Audit what the model cited before the chat resolver drops or adds sources."""
+    indices = extract_cited_indices(answer)
+    if not indices:
+        raise AssertionError(
+            f"answer carries no citations (retrieved {len(context.sources)} sources)"
+        )
+    unknown = [index for index in indices if context.source_by_index(index) is None]
+    if unknown:
+        raise AssertionError(f"answer cites unknown source IDs: {unknown}")
+    return resolve_citations(answer, context)
+
+
 def ask_and_audit(
     repository: Repository, clone: Path, question: str, *, indexed_commit: str
 ) -> str:
@@ -160,12 +174,7 @@ def ask_and_audit(
 
     context = build_context(question, repository.name, results)
     answer = get_llm_provider().generate(build_prompt(context), system=SYSTEM_PROMPT)
-    citations = resolve_citations(answer, context)
-
-    if not citations:
-        raise AssertionError(
-            f"answer carries no citations (retrieved {len(context.sources)} sources)"
-        )
+    citations = resolve_audit_citations(answer, context)
 
     failures, warnings = audit_citations(clone, citations, indexed_commit=indexed_commit)
     for warning in warnings:
