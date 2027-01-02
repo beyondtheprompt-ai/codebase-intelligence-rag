@@ -18,6 +18,7 @@ from app.chunking.naive_chunker import chunk_text
 from app.database import models  # noqa: F401
 from app.database.connection import Base, get_session
 from app.database.models import IngestionJob, IngestionStatus, Repository
+from app.generation.base import LLMError
 from app.main import app
 
 REPO_URL = "https://github.com/psf/requests"
@@ -265,6 +266,30 @@ def test_chat_on_an_empty_index_says_it_has_no_evidence(api, fake_embedder, fake
     assert "indexed code" in body["answer"].lower()
     assert "This does not establish that the repository lacks such code." in body["answer"]
     assert fake_llm.prompts == []
+
+
+def test_chat_reports_provider_failure_as_service_unavailable(
+    api, fake_embedder, fake_llm, monkeypatch
+):
+    """A failed generator with retrieved evidence must not masquerade as no evidence."""
+    repository_id = seed_ready_repository(api, fake_embedder)
+    generate = fake_llm.generate
+
+    def fail_generation(prompt, *, system=None, temperature=None, max_tokens=None):
+        generate(prompt, system=system, temperature=temperature, max_tokens=max_tokens)
+        raise LLMError("test provider unavailable")
+
+    monkeypatch.setattr(fake_llm, "generate", fail_generation)
+    response = api.post(
+        f"/repositories/{repository_id}/chat",
+        json={"question": "How does authentication work?"},
+    )
+
+    assert len(fake_llm.prompts) == 1
+    assert "[Source 1]" in fake_llm.prompts[0]
+    assert "authenticate_user" in fake_llm.prompts[0]
+    assert response.status_code == 503
+    assert response.json() == {"detail": "test provider unavailable"}
 
 
 def test_chat_is_refused_until_the_repository_is_ready(api):
