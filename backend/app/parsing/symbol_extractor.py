@@ -79,7 +79,7 @@ class Symbol:
 
 @dataclass(frozen=True)
 class ImportRef:
-    """One import statement. Phase 5 resolves these into IMPORTS edges."""
+    """One module reference with the span of its original import statement."""
 
     text: str
     start_line: int
