@@ -48,6 +48,8 @@ export interface Citation {
   end_line: number;
   symbol: string | null;
   commit_hash: string | null;
+  /** Older chat responses may omit this field. */
+  provenance?: "cited" | "retrieved_context";
 }
 
 export interface ChatResponse {
